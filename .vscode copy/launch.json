@@ -1,0 +1,36 @@
+{
+    // 使用 IntelliSense 了解相关属性。 
+    // 悬停以查看现有属性的描述。
+    // 欲了解更多信息，请访问: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "cwd": "${workspaceFolder}",
+            "executable": "./build/Debug/Arm.elf",
+            "name": "Debug with ST-Link",
+            "request": "launch",
+            "type": "cortex-debug",
+            "runToEntryPoint": "main",
+            "showDevDebugOutput": "none",
+            "servertype": "stlink"
+        },
+        {
+            "type": "cortex-debug",
+            "name": "Cortex-Debug: STLink",
+            "request": "launch",
+            "toolchainPrefix": "arm-none-eabi",
+            "armToolchainPath": "C:\\Users\\cos37\\.eide\\tools\\gcc_arm\\bin",
+            "cwd": "d:\\micor_process_prj\\robocup\\arm\\Arm",
+            "executable": ".\\build\\Debug\\Arm.elf",
+            "runToEntryPoint": "main",
+            "liveWatch": {
+                "enabled": true,
+                "samplesPerSecond": 4
+            },
+            "servertype": "stlink",
+            "interface": "swd",
+            "stlinkPath": "C:\\Users\\cos37\\.eide\\tools\\stlink_gdb_server\\bin\\ST-LINK_gdbserver.exe",
+            "stm32cubeprogrammer": "C:\\Users\\cos37\\.eide\\tools\\st_cube_programer\\bin"
+        }
+    ]
+}
