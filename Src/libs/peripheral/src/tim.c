@@ -2,6 +2,7 @@
 #include "stm32f4xx_hal_tim.h"
 #include <stdint.h>
 #include "stm32f407xx.h"
+#include "lvgl.h"
 
 TIM_HandleTypeDef htim6;
 
@@ -35,5 +36,6 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance == TIM6) {
         HAL_IncTick();
+        lv_tick_inc(1); // 通知 LVGL 增加 1ms
     }
 }
