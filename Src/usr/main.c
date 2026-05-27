@@ -70,7 +70,7 @@ int main(void) {
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
     HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
-    Peripheral_Task_Create();     // 创建外设任务
+    // Peripheral_Task_Create();     // 创建外设任务
     DisplayDebugTaskCreate();     // 创建显示调试任务
     vTaskStartScheduler();      // 启动 FreeRTOS 调度器
   

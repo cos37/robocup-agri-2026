@@ -32,6 +32,7 @@ typedef enum {
 typedef struct {
     uint32_t last_tick;
     KeyInternalState_t state;
+    KeyEvent_t last_even;
 } key_private_t;
 
 typedef struct Key {

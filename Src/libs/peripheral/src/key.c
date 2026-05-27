@@ -1,13 +1,15 @@
 #include "key.h"
 #include <string.h>
 
-#define MAX_KEY_COUNT 5
+#define MAX_KEY_COUNT 7
 
 static Key_t Key_Private_Pool[MAX_KEY_COUNT];
 static uint8_t Key_Pool_Used[MAX_KEY_COUNT] = {0};
 
 void Key_Init(Key_t* this)
 {
+    __HAL_RCC_GPIOC_CLK_ENABLE();
+
     GPIO_InitTypeDef GPIO_InitStruct = {0};
     GPIO_InitStruct.Pin = this->base.pin;
     GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
@@ -20,9 +22,16 @@ KeyEvent_t Key_Read(Key_t* this)
 {
     GPIO_PinState pin_state = HAL_GPIO_ReadPin(this->base.port, this->base.pin);
     uint32_t current_time = HAL_GetTick();
-    key_private_t* prv = &this->private_data;  // ✅ 取内嵌结构地址
-    KeyEvent_t event = KEY_EVENT_NONE;
+    key_private_t* prv = &this->private_data;
+    KeyEvent_t current_event = KEY_EVENT_NONE;
 
+    // --- 1. 优先返回未处理的锁存事件 ---
+    // 如果上次产生的事件还没被取走，直接返回它，不再跑状态机
+    if (prv->last_even != KEY_EVENT_NONE) {
+        return prv->last_even;
+    }
+
+    // --- 2. 运行按键状态机 ---
     switch (prv->state) {
         case KEY_ST_RELEASED:
             if (pin_state == GPIO_PIN_RESET) {
@@ -33,10 +42,10 @@ KeyEvent_t Key_Read(Key_t* this)
 
         case KEY_ST_DEBOUNCE_PRESS:
             if (pin_state == GPIO_PIN_SET) {
-                prv->state = KEY_ST_RELEASED;  // 抖动，回到释放
+                prv->state = KEY_ST_RELEASED;
             } else if (current_time - prv->last_tick >= KEY_DEBOUNCE_TIME) {
                 prv->state = KEY_ST_PRESSED_SHORT;
-                prv->last_tick = current_time;  // 重置计时，开始计算长按
+                prv->last_tick = current_time;
             }
             break;
 
@@ -44,9 +53,10 @@ KeyEvent_t Key_Read(Key_t* this)
             if (pin_state == GPIO_PIN_SET) {
                 prv->last_tick = current_time;
                 prv->state = KEY_ST_DEBOUNCE_RELEASE;
+                current_event = KEY_EVENT_SHORT; // 产生短按事件
             } else if (current_time - prv->last_tick >= KEY_LONG_PRESS_TIME) {
                 prv->state = KEY_ST_PRESSED_LONG;
-                event = KEY_EVENT_LONG;  // ✅ 仅返回一次长按事件
+                current_event = KEY_EVENT_LONG;  // 产生长按事件
             }
             break;
 
@@ -55,18 +65,13 @@ KeyEvent_t Key_Read(Key_t* this)
                 prv->last_tick = current_time;
                 prv->state = KEY_ST_DEBOUNCE_RELEASE;
             }
-            // 长按期间不再重复上报，如需重复可另加标志位
             break;
 
         case KEY_ST_DEBOUNCE_RELEASE:
             if (pin_state == GPIO_PIN_RESET) {
-                prv->state = KEY_ST_PRESSED_SHORT;  // 释放抖动，回到按下
+                prv->state = KEY_ST_PRESSED_SHORT;
             } else if (current_time - prv->last_tick >= KEY_DEBOUNCE_TIME) {
-                // 根据上一个状态判断是短按释放还是长按释放
                 prv->state = KEY_ST_RELEASED;
-                // 如果需要区分，可在状态转换时记录前一个状态
-                // 这里简单返回 RELEASE，或根据需求返回 SHORT
-                event = KEY_EVENT_RELEASE;
             }
             break;
 
@@ -75,9 +80,13 @@ KeyEvent_t Key_Read(Key_t* this)
             break;
     }
 
-    return event;
-}
+    // --- 3. 锁存新产生的事件 ---
+    if (current_event != KEY_EVENT_NONE) {
+        prv->last_even = current_event; // 存入锁存区
+    }
 
+    return current_event;
+}
 Key_t* Key_New(GPIO_TypeDef* port, uint16_t pin)
 {
     for (uint8_t i = 0; i < MAX_KEY_COUNT; i++) {
