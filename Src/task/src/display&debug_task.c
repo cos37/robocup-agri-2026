@@ -7,6 +7,8 @@
 #include "lv_port_disp.h"  
 #include "gui.h"
 #include "app_date.h"
+#include "hwt101.h"
+#include "imu.h"
 
 SensorData_t g_sensor_data = {0} ;
 
@@ -23,13 +25,17 @@ void DisplayDebugTaskCreate(void) {
 void Date_Collector(void* parm)
 {
 
+    HWT101_Receive_IT_Start();
+    IMU_Recev_Start();
+    g_sensor_data.yaw = 0.0f;
+    g_sensor_data.accX = 0.0f;
+    g_sensor_data.accY = 0.0f;
     while (1)
     {
         
         g_sensor_data.tick = HAL_GetTick();
-        g_sensor_data.accX = 0.0f;
-        g_sensor_data.accY = 0.0f;
-        g_sensor_data.yaw = 0.0f;
+        IMU_GetAccValue(&g_sensor_data.accX,&g_sensor_data.accY);
+        g_sensor_data.yaw = get_yaw_float();
         g_sensor_data.odem_X = 1.0f;
         g_sensor_data.odem_Y = 1.0f;
         g_sensor_data.odem_Z = 1.0f;

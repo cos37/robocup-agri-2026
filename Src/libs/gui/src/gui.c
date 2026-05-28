@@ -343,7 +343,7 @@ static void sensor_data_update_timer_cb(lv_timer_t * timer) {
         // 2. 刷新三轴加速度 (Acc) - 拆分为整数和 2 位小数
         float ax = g_sensor_data.accX;
         float ay = g_sensor_data.accY;
-        float az = g_sensor_data.accZ;
+        float az = g_sensor_data.yaw;
         // 巧妙运用：(int)(ax) 提取整数，(int)((ax - (int)ax) * 100) 提取2位小数。用 __builtin_abs 防止负数的小数部分变成负的
         lv_label_set_text_fmt(label_accX, "Acc X: %d.%02d g", (int)ax, __builtin_abs((int)((ax - (int)ax) * 100)));
         lv_label_set_text_fmt(label_accY, "Acc Y: %d.%02d g", (int)ay, __builtin_abs((int)((ay - (int)ay) * 100)));

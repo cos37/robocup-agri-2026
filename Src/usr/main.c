@@ -4,6 +4,8 @@
 #include "task.h"
 #include "peripheral_task.h"
 #include "display&debug_task.h"
+#include "usart.h"
+#include "imu.h"
 
 void Error_Handler(void)
 {
@@ -70,6 +72,9 @@ int main(void) {
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
     HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+    MX_USART1_UART_Init();
+    MX_USART2_UART_Init();
+    IMU_Init();
     // Peripheral_Task_Create();     // 创建外设任务
     DisplayDebugTaskCreate();     // 创建显示调试任务
     vTaskStartScheduler();      // 启动 FreeRTOS 调度器
