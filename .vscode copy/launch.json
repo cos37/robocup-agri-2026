@@ -5,18 +5,29 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "cwd": "${workspaceFolder}",
-            "executable": "./build/Debug/Arm.elf",
-            "name": "Debug with ST-Link",
-            "request": "launch",
-            "type": "cortex-debug",
-            "runToEntryPoint": "main",
-            "showDevDebugOutput": "none",
-            "servertype": "stlink"
-        },
+        "type": "cortex-debug",
+        "name": "Debug with CMSIS-DAP",
+        "request": "launch",
+        "cwd": "${workspaceFolder}",
+        "executable": "./build/Debug/Arm.elf",
+        "runToEntryPoint": "main",
+        "servertype": "openocd",
+        "serverpath": "C:\\Users\\cos37\\.eide\\tools\\openocd\\bin\\openocd.exe",
+        "configFiles": [
+            "interface/cmsis-dap.cfg",
+            "target/stm32f4x.cfg"
+        ],
+        "interface": "swd",
+        "toolchainPrefix": "arm-none-eabi",
+        "armToolchainPath": "C:\\Users\\cos37\\.eide\\tools\\gcc_arm\\bin",
+        "liveWatch": {
+            "enabled": true,
+            "samplesPerSecond": 4
+        }
+    },
         {
             "type": "cortex-debug",
-            "name": "Cortex-Debug: STLink",
+            "name": "Cortex-Debug: CMSIS Dap",
             "request": "launch",
             "toolchainPrefix": "arm-none-eabi",
             "armToolchainPath": "C:\\Users\\cos37\\.eide\\tools\\gcc_arm\\bin",
@@ -27,7 +38,7 @@
                 "enabled": true,
                 "samplesPerSecond": 4
             },
-            "servertype": "stlink",
+            "servertype": "cmsis-dap",
             "interface": "swd",
             "stlinkPath": "C:\\Users\\cos37\\.eide\\tools\\stlink_gdb_server\\bin\\ST-LINK_gdbserver.exe",
             "stm32cubeprogrammer": "C:\\Users\\cos37\\.eide\\tools\\st_cube_programer\\bin"

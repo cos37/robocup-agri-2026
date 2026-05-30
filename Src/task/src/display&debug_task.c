@@ -30,15 +30,18 @@ void Date_Collector(void* parm)
     g_sensor_data.yaw = 0.0f;
     g_sensor_data.accX = 0.0f;
     g_sensor_data.accY = 0.0f;
+    g_sensor_data.odem_X = 1.0f;
+    g_sensor_data.odem_Y = 1.0f;
+    g_sensor_data.odem_Z = 1.0f;
+    g_sensor_data.tick = 0;
+    float accz = 0;
     while (1)
     {
         
-        g_sensor_data.tick = HAL_GetTick();
-        IMU_GetAccValue(&g_sensor_data.accX,&g_sensor_data.accY);
+        
+        IMU_GetAccValue(&g_sensor_data.accX,&g_sensor_data.accY,&accz);
         g_sensor_data.yaw = get_yaw_float();
-        g_sensor_data.odem_X = 1.0f;
-        g_sensor_data.odem_Y = 1.0f;
-        g_sensor_data.odem_Z = 1.0f;
+
         vTaskDelay(pdMS_TO_TICKS(100));   
     }
     

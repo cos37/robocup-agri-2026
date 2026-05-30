@@ -6,7 +6,8 @@
 #include "display&debug_task.h"
 #include "usart.h"
 #include "imu.h"
-
+#include "can.h"
+#include "contor_task.h"
 void Error_Handler(void)
 {
   while(1)
@@ -74,12 +75,16 @@ int main(void) {
     HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
     MX_USART1_UART_Init();
     MX_USART2_UART_Init();
+    MX_CAN1_Init();
+    MX_CAN2_Init();
+    Sys_CAN_Filter_Config();
     IMU_Init();
     // Peripheral_Task_Create();     // 创建外设任务
     DisplayDebugTaskCreate();     // 创建显示调试任务
+    Create_ControrTask();
     vTaskStartScheduler();      // 启动 FreeRTOS 调度器
   
-      // 如果调度器启动成功，代码不会执行到这里
+    // 如果调度器启动成功，代码不会执行到这里
     Error_Handler();
     while (1) { 
     }

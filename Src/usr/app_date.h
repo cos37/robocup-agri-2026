@@ -5,7 +5,7 @@
 
 // 定义一个纯粹的数据结构体
 typedef struct {
-    uint32_t tick;
+    int32_t tick;
     float accX;
     float accY;
     float yaw;

@@ -13,6 +13,7 @@ srcDirs:
   - Src/libs/gui/src
   - Src/libs/lvgl/src
   - Src/libs/lvgl/src/port
+  - Src/libs/controler/src
 virtualFolder:
   name: <virtual_root>
   files: []
@@ -40,6 +41,7 @@ targets:
         - Src/libs/gui/inc
         - Src/libs/lvgl
         - Src/libs/lvgl/src/port
+        - Src/libs/controler/inc
       libList: []
     excludeList: []
     settings:
@@ -91,6 +93,11 @@ targets:
         otherCmds: ""
         proType: 1
         speed: 8000
+      OpenOCD:
+        baseAddr: "0x08000000"
+        bin: ""
+        interface: cmsis-dap
+        target: stm32f4x
       STLink:
         address: "0x08000000"
         bin: ""
@@ -101,4 +108,4 @@ targets:
         resetMode: default
         runAfterProgram: true
         speed: 4000
-    uploader: STLink
+    uploader: OpenOCD

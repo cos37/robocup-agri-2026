@@ -151,10 +151,11 @@ void IMU_Receive_CB(void)
     HAL_UART_Receive_IT(&ACC_IMU_HUART, &rx_buff, 1);
 }
 
-void IMU_GetAccValue(float* Accx,float* Accy)
+void IMU_GetAccValue(float* Accx,float* Accy,float*Accz)
 {
     *Accx = (float)accX*ACC_SCALE;
     *Accy = (float)accY*ACC_SCALE;
+    *Accz = (float)accZ*ACC_SCALE;
 }
 void IMU_Init(void)
 {
