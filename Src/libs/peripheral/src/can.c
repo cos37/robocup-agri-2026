@@ -1,6 +1,9 @@
 #include "can.h"
-
+#include <string.h>
+#include <stdio.h>
 static CAN_RxCB_Map_t Sys_CAN_Subscribers[CAN_MAX_SUBSCRIBERS] = {0};
+CAN_TxQueueTypeDef canTxQueue1 = {0};
+CAN_TxQueueTypeDef canTxQueue2 = {0};
 
 CAN_HandleTypeDef hcan1;
 CAN_HandleTypeDef hcan2;
@@ -257,6 +260,9 @@ void Sys_CAN_Filter_Config(void)
     // 激活 FIFO 0 消息挂起中断（这样只要收到一帧，就会跳入你刚才写的 HAL_CAN_RxFifo0MsgPendingCallback 中）
     HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING);
     HAL_CAN_ActivateNotification(&hcan2, CAN_IT_RX_FIFO0_MSG_PENDING);
+
+    // HAL_CAN_ActivateNotification(&hcan1, CAN_IT_TX_MAILBOX_EMPTY);
+    // HAL_CAN_ActivateNotification(&hcan2, CAN_IT_TX_MAILBOX_EMPTY);
 }
 /**
   * @brief This function handles CAN1 RX0 interrupts.
@@ -394,3 +400,90 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
         }
     }
 }
+
+static CAN_TxQueueTypeDef* CAN_GetQueue(CAN_HandleTypeDef *hcan)
+{
+    if (hcan->Instance == CAN1)
+    {
+        return &canTxQueue1;
+    }
+    else if (hcan->Instance == CAN2)
+    {
+        return &canTxQueue2;
+    }
+    return NULL;  // 异常
+}
+
+
+
+static uint8_t CAN_TxPop(CAN_HandleTypeDef *hcan, CAN_TxMsgTypeDef *pMsg)
+{
+    CAN_TxQueueTypeDef *pQueue = CAN_GetQueue(hcan);
+    if (pQueue == NULL) return 1;
+
+    __disable_irq();
+
+    if (pQueue->count == 0)
+    {
+        __enable_irq();
+        return 1;  // 队列空
+    }
+
+    uint16_t idx = pQueue->tail;
+    memcpy(pMsg, &pQueue->buffer[idx], sizeof(CAN_TxMsgTypeDef));
+
+    pQueue->tail = (pQueue->tail + 1) % CAN_TX_QUEUE_SIZE;
+    pQueue->count--;
+    
+    __enable_irq();
+    return 0;
+}
+
+void CAN_TxProcessQueue(CAN_HandleTypeDef *hcan)
+{
+    CAN_TxMsgTypeDef msg;
+    uint32_t txMailbox;
+
+    while (HAL_CAN_GetTxMailboxesFreeLevel(hcan) > 0)
+    {
+        if (CAN_TxPop(hcan, &msg) != 0)
+        {
+            break;  // 该通道队列空了
+        }
+
+        if (HAL_CAN_AddTxMessage(hcan, &msg.Header, msg.Data, &txMailbox) != HAL_OK)
+        {
+            break;
+        }
+    }
+}
+
+uint8_t CAN_TxPush(CAN_HandleTypeDef *hcan, CAN_TxHeaderTypeDef *pHeader, uint8_t *pData)
+{
+    CAN_TxQueueTypeDef *pQueue = CAN_GetQueue(hcan);
+    if (pQueue == NULL) return 1;
+
+    __disable_irq();
+
+    if (pQueue->count >= CAN_TX_QUEUE_SIZE)
+    {
+        __enable_irq();
+        return 1;
+    }
+
+    uint16_t idx = pQueue->head;
+    memcpy(&pQueue->buffer[idx].Header, pHeader, sizeof(CAN_TxHeaderTypeDef));
+    memcpy(pQueue->buffer[idx].Data, pData, 8);
+
+    pQueue->head = (pQueue->head + 1) % CAN_TX_QUEUE_SIZE;
+    pQueue->count++;
+
+    __enable_irq();
+
+    // 纯任务方案：入队后什么都不做，等任务来取
+    return 0;
+}
+
+void HAL_CAN_TxMailbox0CompleteCallback(CAN_HandleTypeDef *hcan) { CAN_TxProcessQueue(hcan); }
+void HAL_CAN_TxMailbox1CompleteCallback(CAN_HandleTypeDef *hcan) { CAN_TxProcessQueue(hcan); }
+void HAL_CAN_TxMailbox2CompleteCallback(CAN_HandleTypeDef *hcan) { CAN_TxProcessQueue(hcan); }

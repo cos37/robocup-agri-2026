@@ -3,5 +3,5 @@
 
 void IMU_Init(void);
 void IMU_Recev_Start(void);
-void IMU_GetAccValue(float* Accx,float* Accy);
+void IMU_GetAccValue(float* Accx,float* Accy,float* Accz);
 #endif

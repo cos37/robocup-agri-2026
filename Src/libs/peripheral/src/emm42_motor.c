@@ -1,6 +1,8 @@
 #include "emm42_motor.h"
 #include "can.h"  // 引入刚才做好的安全 CAN 订阅层
 #include <string.h>
+#include <stdio.h>
+
 // /**
 //  * @brief Emm42内部的收发函数
 //  */
@@ -33,24 +35,20 @@ static int Emm42_CAN_Send(CAN_HandleTypeDef *hcan, uint8_t addr, uint8_t *cmd, u
 {
     CAN_TxHeaderTypeDef TxHeader;
     uint8_t TxData[8];
-    uint32_t TxMailbox;
     uint8_t pkg_num = 0;
     uint8_t sent = 0;
 
-    TxHeader.IDE = CAN_ID_EXT;     // 必须是扩展帧
-    TxHeader.RTR = CAN_RTR_DATA;    // 必须是数据帧
+    TxHeader.IDE = CAN_ID_EXT;
+    TxHeader.RTR = CAN_RTR_DATA;
     TxHeader.TransmitGlobalTime = DISABLE;
 
     while (sent < len)
     {
-        /* 核心修复：低8位融合包序号 pkg_num，高位融合物理地址。
-           如果你的电机需要 0x04000000 基准，可改为：((uint32_t)0x04000000) | ((uint32_t)addr << 8) | pkg_num; 
-           根据你以前项目的格式，直接维持原状即可 */
+        /* 组帧：低8位融合包序号，高位融合物理地址 */
         TxHeader.ExtId = ((uint32_t)addr << 8) | pkg_num;
 
         if (pkg_num == 0)
         {
-            /* 第一包：直接取原始数据前8字节 */
             uint8_t n = (len > 8) ? 8 : len;
             memcpy(TxData, cmd, n);
             TxHeader.DLC = n;
@@ -58,7 +56,6 @@ static int Emm42_CAN_Send(CAN_HandleTypeDef *hcan, uint8_t addr, uint8_t *cmd, u
         }
         else
         {
-            /* 后续包：第1字节必须是功能码，后面接剩余数据 */
             TxData[0] = cmd[0];  // 功能码
             uint8_t remain = len - sent;
             if (remain > 7) remain = 7;
@@ -67,21 +64,17 @@ static int Emm42_CAN_Send(CAN_HandleTypeDef *hcan, uint8_t addr, uint8_t *cmd, u
             sent += remain;
         }
 
-        /* 核心修复：死等硬件邮箱空闲，防止高频调用时邮箱爆满返回 BUSY */
-        while (HAL_CAN_GetTxMailboxesFreeLevel(hcan) == 0)
+        /* 统一入队，由中断自动发送 */
+        if (CAN_TxPush(hcan, &TxHeader, TxData) != 0)
         {
-            // 可选：如果在RTOS中，觉得死等耗CPU，可以加一句：vTaskDelay(1);
-        }
-
-        /* 调用 HAL 库将消息推入邮箱 */
-        if (HAL_CAN_AddTxMessage(hcan, &TxHeader, TxData, &TxMailbox) != HAL_OK)
-        {
-            return -1; // 硬件错误，发送失败
+            printf("error can tx queue full, addr=%d, pkg=%d\n", addr, pkg_num);
+            return -1;  // 队列满，发送失败
         }
 
         pkg_num++;
     }
-    return 0; // 全部发送成功
+
+    return 0;  // 全部帧成功入队
 }
 
 // 内部私有回调：接收到电机数据时的安全解析

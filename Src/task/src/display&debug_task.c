@@ -10,6 +10,8 @@
 #include "hwt101.h"
 #include "imu.h"
 
+
+
 SensorData_t g_sensor_data = {0} ;
 
 void DisplayDebugTask(void* parameters);
@@ -18,7 +20,7 @@ void Date_Collector(void* parm);
 
 void DisplayDebugTaskCreate(void) {
 
-    xTaskCreate(DisplayDebugTask, "DisplayDebug", 2048, NULL, tskIDLE_PRIORITY + 1, NULL);
+    xTaskCreate(DisplayDebugTask, "DisplayDebug", 2048, NULL, tskIDLE_PRIORITY + 1 , NULL);
     xTaskCreate(Date_Collector, "Date", 256, NULL, tskIDLE_PRIORITY + 1, NULL);
 }
 
@@ -59,7 +61,7 @@ void DisplayDebugTask(void* parameters) {
     /* 主循环 */
     for(;;) {
         lv_timer_handler();  
-        vTaskDelay(pdMS_TO_TICKS(35));   
+        vTaskDelay(pdMS_TO_TICKS(100));   
     }
 }
 

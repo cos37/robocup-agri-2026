@@ -47,7 +47,7 @@ void Chass_Clear(void)
 
 int32_t Chass_LeftPulse(void)
 {
-    return (motor_left1.real_position + motor_left2.real_position)/2;
+    return (motor_left1.real_position + motor_left2.real_position);
 }
 
 int32_t Chass_RightPulse(void)
@@ -67,7 +67,7 @@ void Chass_SetSpeed(uint16_t speed_rpm,uint8_t dir,uint8_t acc, uint8_t left_rig
     }else
     {
         Emm42_Motor_ControlSpeed(&motor_right1,dir,speed_rpm,acc);
-        Emm42_Motor_ControlSpeed(&motor_right1,dir,speed_rpm,acc);
+        Emm42_Motor_ControlSpeed(&motor_right2,dir,speed_rpm,acc);
     }
 }
 

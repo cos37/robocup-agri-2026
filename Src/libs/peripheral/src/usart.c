@@ -3,6 +3,7 @@
 #include "stm32f4xx_hal_usart.h"
 #include "stm32f4xx_hal_uart.h"
 #include "main.h"
+#include <stdio.h>
 
 UART_HandleTypeDef huart4;
 UART_HandleTypeDef huart5;
@@ -557,3 +558,10 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
     }
 }
 
+
+
+int _write(int file, char *ptr, int len)
+{
+    HAL_UART_Transmit(&huart4, (uint8_t *)ptr, len, HAL_MAX_DELAY);
+    return len;
+}

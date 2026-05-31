@@ -75,6 +75,7 @@ int main(void) {
     HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
     MX_USART1_UART_Init();
     MX_USART2_UART_Init();
+    MX_UART4_Init();
     MX_CAN1_Init();
     MX_CAN2_Init();
     Sys_CAN_Filter_Config();

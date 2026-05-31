@@ -9,6 +9,12 @@ extern "C" {
 #include "stm32f4xx_hal.h"
 #include "stm32f4xx_hal_can.h"
 
+
+#define CAN_TX_QUEUE_SIZE  24
+#define CAN_MAX_SUBSCRIBERS  20
+
+
+
 extern CAN_HandleTypeDef hcan1;
 
 extern CAN_HandleTypeDef hcan2;
@@ -28,8 +34,24 @@ typedef struct {
     void* pArg;
 } CAN_RxCB_Map_t;
 
-#define CAN_MAX_SUBSCRIBERS  20
+
+typedef struct {
+    CAN_TxHeaderTypeDef Header;
+    uint8_t             Data[8];
+} CAN_TxMsgTypeDef;
+
+typedef struct {
+    CAN_TxMsgTypeDef  buffer[CAN_TX_QUEUE_SIZE];
+    volatile uint16_t head;
+    volatile uint16_t tail;
+    volatile uint16_t count;
+} CAN_TxQueueTypeDef;
+
+
+
 int Sys_CAN_Register_ID_CB(CAN_HandleTypeDef *hcan, uint8_t msg_id, uint8_t id_type, CAN_RxCallback_t callback,void* pArg);
+uint8_t CAN_TxPush(CAN_HandleTypeDef *hcan, CAN_TxHeaderTypeDef *pHeader, uint8_t *pData);
+void CAN_TxProcessQueue(CAN_HandleTypeDef *hcan);
 #ifdef __cplusplus
 }
 #endif

@@ -3,10 +3,10 @@
 
 typedef enum
 {
-    NAVIGATION_STATE_IDLE = 0; //未接收到导航任务
-    NAVIGATION_STATE_TARGET_ALIGN = 1; //车头对准
-    NAVIGATION_STATE_MOVING = 2; //导航巡航，直线行走
-    NAVIGATION_STATE_ARRIVED = 3;//到达目的地，这时后会进行微调，调整车头
+    NAVIGATION_STATE_IDLE = 0, //未接收到导航任务
+    NAVIGATION_STATE_TARGET_ALIGN = 1, //车头对准
+    NAVIGATION_STATE_MOVING = 2, //导航巡航，直线行走
+    NAVIGATION_STATE_ARRIVED = 3//到达目的地，这时后会进行微调，调整车头
 }Navigation_State_t;
 
 Navigation_State_t navigation_state = NAVIGATION_STATE_IDLE;
@@ -54,5 +54,5 @@ void Navigation_MOVING_Func(void)
 
 void Navigation_ARRIVED_Func(void)
 {
-    
+
 }

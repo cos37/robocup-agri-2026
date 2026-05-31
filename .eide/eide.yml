@@ -75,7 +75,7 @@ targets:
               - .bin
             $toolName: auto
             LD_FLAGS: -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
-            LIB_FLAGS: -lm
+            LIB_FLAGS: -lm -u _printf_float
             output-format: elf
             remove-unused-input-sections: true
         scatterFilePath: STM32F407VETx_FLASH.ld
