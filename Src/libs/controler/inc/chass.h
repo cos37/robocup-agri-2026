@@ -31,6 +31,8 @@ void Robot_Pos_Fusion_Update(Ext_Robot_Pos_t *pos, int32_t pulse_l, int32_t puls
 
 int32_t Chass_LeftPulse(void);
 int32_t Chass_RightPulse(void);
+int32_t Chass_LeftSpeed(void);
+int32_t Chass_RightSpeed(void);
 void Chass_SetSpeed(uint16_t speed_rpm,uint8_t dir,uint8_t acc, uint8_t left_right);
 
 #endif

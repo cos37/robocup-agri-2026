@@ -47,12 +47,22 @@ void Chass_Clear(void)
 
 int32_t Chass_LeftPulse(void)
 {
-    return (motor_left1.real_position + motor_left2.real_position);
+    return motor_left1.real_position;
 }
 
 int32_t Chass_RightPulse(void)
 {
-    return (motor_right1.real_position + motor_right2.real_position)/2;
+    return motor_right1.real_position;
+}
+
+int32_t Chass_LeftSpeed(void)
+{
+    return motor_left1.real_speed;
+}
+
+int32_t Chass_RightSpeed(void)
+{
+    return motor_right1.real_speed;
 }
 
 /**

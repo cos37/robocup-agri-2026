@@ -8,7 +8,7 @@
 uint8_t  rx_buffer[11];        // 维特智能单包数据标准为 11 字节
 uint8_t  rx_temp[1];           // 单字节临时接收缓冲
 float    current_yaw = 0.0f;   // 改造完成：直接使用 float 存储角度值（单位：度）
-
+float    current_omega = 0.0f; // 角速度（单位：度/秒）
 // 状态机变量
 static uint8_t RxState = 0;
 static uint8_t pRxPacket = 0;
@@ -36,6 +36,11 @@ void IMU_UART_CALLBACK(void)
             {
                 rx_buffer[pRxPacket++] = Rxdata;
                 RxState = 2;
+            }
+            else if(Rxdata == 0x52)
+            {
+                RxState = 3; // 角速度标识
+                rx_buffer[pRxPacket++] = Rxdata;
             }
             else
             {
@@ -78,7 +83,35 @@ void IMU_UART_CALLBACK(void)
                 RxState = 0;
             }
             break;
-            
+
+        case 3:
+            if(pRxPacket < 11)
+            {
+                rx_buffer[pRxPacket++] = Rxdata;
+            }
+            if(pRxPacket >= 11)
+            {
+                // 校验和检查
+                uint8_t sum = 0;
+                for (uint8_t i = 0; i < 10; i++) 
+                {
+                    sum += rx_buffer[i];
+                }
+
+                if (sum == rx_buffer[10]) 
+                {
+                    /**
+                     * 角速度Z=((WzH<<8)|WzL)/32768*2000°/s
+                     */
+                    int16_t omega_raw = (int16_t)((rx_buffer[7] << 8) | rx_buffer[6]);
+                    current_omega = (float)omega_raw * 0.06103515625f; 
+                }
+
+                
+                pRxPacket = 0;
+                RxState = 0;
+            }
+            break;
         default:
             pRxPacket = 0;
             RxState = 0;
@@ -107,6 +140,10 @@ float get_yaw_float(void)
     return current_yaw;
 }
 
+float get_omega_float(void)
+{
+    return current_omega*3.14159265358979323846f / 180.0f; // 转换为弧度/秒
+}
 /**
  * 串口错误回调
  */

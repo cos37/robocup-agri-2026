@@ -8,6 +8,8 @@
 #include "imu.h"
 #include "can.h"
 #include "contor_task.h"
+
+
 void Error_Handler(void)
 {
   while(1)
@@ -68,7 +70,7 @@ int main(void) {
     __HAL_RCC_GPIOA_CLK_ENABLE();
 
     GPIO_InitTypeDef GPIO_InitStruct = {0};
-    GPIO_InitStruct.Pin = GPIO_PIN_8;       // LED 在 PA5（Nucleo 板）
+    GPIO_InitStruct.Pin = GPIO_PIN_8;       
     GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
@@ -76,12 +78,13 @@ int main(void) {
     MX_USART1_UART_Init();
     MX_USART2_UART_Init();
     MX_UART4_Init();
+    MX_USART6_UART_Init();
     MX_CAN1_Init();
     MX_CAN2_Init();
     Sys_CAN_Filter_Config();
     IMU_Init();
     // Peripheral_Task_Create();     // 创建外设任务
-    DisplayDebugTaskCreate();     // 创建显示调试任务
+    // DisplayDebugTaskCreate();     // 创建显示调试任务
     Create_ControrTask();
     vTaskStartScheduler();      // 启动 FreeRTOS 调度器
   

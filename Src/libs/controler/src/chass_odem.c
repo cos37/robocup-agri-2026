@@ -60,6 +60,7 @@ void Robot_Pos_Fusion_Update(Ext_Robot_Pos_t *pos, int32_t pulse_l, int32_t puls
     pos->last_tick = current_tick;
     pos->last_pulse_left = pulse_l;
     pos->last_pulse_right = pulse_r;
+    pos->yaw = raw_gyro_z; // 直接使用陀螺仪的角度，替代传统里程计中通过差速计算的角度（更准确）
     // pos->last_gyro_z
 
 }

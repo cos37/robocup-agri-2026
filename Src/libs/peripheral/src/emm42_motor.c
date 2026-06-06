@@ -100,7 +100,7 @@ static void Emm42_Motor_Rx_Callback(uint8_t *pData, uint16_t len, void *pArg)
     }else if (pData[0] == 0x35)
     {
         uint8_t sign = pData[1];
-        uint16_t speed_abs = ((uint16_t)pData[1]<<8)|((uint16_t)pData[2]);
+        uint16_t speed_abs = ((uint16_t)pData[2]<<8)|((uint16_t)pData[3]);
         motor->real_speed = (sign == 0x01) ? -(int32_t)speed_abs : (int32_t)speed_abs;
 
     }
