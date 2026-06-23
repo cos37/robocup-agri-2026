@@ -14,6 +14,7 @@ srcDirs:
   - Src/libs/lvgl/src
   - Src/libs/lvgl/src/port
   - Src/libs/controler/src
+  - Src/libs/shell/src
 virtualFolder:
   name: <virtual_root>
   files: []
@@ -42,6 +43,7 @@ targets:
         - Src/libs/lvgl
         - Src/libs/lvgl/src/port
         - Src/libs/controler/inc
+        - Src/libs/shell/inc
       libList: []
     excludeList: []
     settings:

@@ -2,8 +2,10 @@
 #define _CHASS_H_
 #include <stdint.h>
 #define PI 3.14159265f
+#define TWO_PI 6.2831853f
 #define EMM42_PULSE_PER_ROUND 65536.0f
 #define Wheel_R 0.0415f
+#define Wheel_L 0.195
 typedef struct {
     // 融合后的全局坐标
     float x;     // 米
@@ -26,13 +28,13 @@ void Chass_BaseInit(void);
 void Chass_SensorQuery(void);
 void Chass_Clear(void);
 void Chass_NavigationControl(void);
-void Robot_Pos_Fusion_Update(Ext_Robot_Pos_t *pos, int32_t pulse_l, int32_t pulse_r, 
-                             float raw_gyro_z, float acc_x, float acc_y, float acc_z);
+void Robot_OdometryUpdate(Ext_Robot_Pos_t *pos, int32_t pulse_l, int32_t pulse_r, 
+                             float raw_gyro_z);
 
 int32_t Chass_LeftPulse(void);
 int32_t Chass_RightPulse(void);
 int32_t Chass_LeftSpeed(void);
 int32_t Chass_RightSpeed(void);
-void Chass_SetSpeed(uint16_t speed_rpm,uint8_t dir,uint8_t acc, uint8_t left_right);
-
+void Chass_SetSpeed(float liner,float angler);
+uint8_t Navigation_Req(float aimX,float aimY,float yaw);
 #endif

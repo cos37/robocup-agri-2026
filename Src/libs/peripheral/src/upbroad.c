@@ -101,7 +101,7 @@ void Chass_Send(int32_t left_pulse, int32_t right_pulse,
     chass_tx_buff[len++] = (uint8_t)(current_tick       );
 
     /* ---------- 回填长度 ---------- */
-    chass_tx_buff[1] = len - 2;    // 数据域字节数 = 44 -16 - 2(包头+长度) = 26
+    chass_tx_buff[1] = len - 2;    // 数据域字节数 = 44 -16 (包头+长度) = 28
 
     /* ---------- 帧尾 ---------- */
     chass_tx_buff[len++] = UPBROAD_TAIL;

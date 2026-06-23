@@ -46,6 +46,7 @@ void IMU_UART_CALLBACK(void)
             {
                 pRxPacket = 0;
                 RxState = 0;
+                // 这是个注释
             }
             break;
             

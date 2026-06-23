@@ -2,6 +2,7 @@
 #include "chass_private.h"
 #include "emm42_motor.h"
 #include "can.h"
+#include <stdint.h>
 
 Emm42_Motor_t motor_left1;
 Emm42_Motor_t motor_right1;
@@ -29,10 +30,10 @@ void Chass_SensorQuery(void)
     Emm42_Motor_QueryPosition(&motor_left2);
     Emm42_Motor_QueryPosition(&motor_right2);
 
-    Emm42_Motor_QuerySpeed(&motor_left1);
-    Emm42_Motor_QuerySpeed(&motor_right1);
-    Emm42_Motor_QuerySpeed(&motor_left2);
-    Emm42_Motor_QuerySpeed(&motor_right2);
+    // Emm42_Motor_QuerySpeed(&motor_left1);
+    // Emm42_Motor_QuerySpeed(&motor_right1);
+    // Emm42_Motor_QuerySpeed(&motor_left2);
+    // Emm42_Motor_QuerySpeed(&motor_right2);
 
 }
 
@@ -65,19 +66,35 @@ int32_t Chass_RightSpeed(void)
     return motor_right1.real_speed;
 }
 
+int8_t sign_to_binary(int32_t x) {
+    return x > 0 ? 0 : 1;
+}
+
+uint16_t absolute_value(int32_t x) {
+    return x >= 0 ? x : -x;
+}
+
 /**
  * @brief left_right是选择目标左右速度的,!0设置左,0设置右
  */
-void Chass_SetSpeed(uint16_t speed_rpm,uint8_t dir,uint8_t acc, uint8_t left_right)
+
+void Chass_SetSpeed(float liner,float angler)
 {
-    if(left_right)
-    {
-        Emm42_Motor_ControlSpeed(&motor_left1,dir,speed_rpm,acc);
-        Emm42_Motor_ControlSpeed(&motor_left2,dir,speed_rpm,acc);
-    }else
-    {
-        Emm42_Motor_ControlSpeed(&motor_right1,dir,speed_rpm,acc);
-        Emm42_Motor_ControlSpeed(&motor_right2,dir,speed_rpm,acc);
-    }
+    float left = liner -(angler*Wheel_L);
+    float right = liner +(angler*Wheel_L);
+
+    int32_t left_rpm = (int32_t)((left/(2*PI*Wheel_R))*60);
+    int32_t right_rpm = (int32_t)((right/(2*PI*Wheel_R))*60);
+
+    uint8_t left_sign = sign_to_binary(left_rpm);
+    uint8_t right_sign = sign_to_binary(right_rpm);
+
+    Emm42_Motor_ControlSpeed(&motor_left1,left_sign,absolute_value(left_rpm),100);
+    Emm42_Motor_ControlSpeed(&motor_left2,left_sign,absolute_value(left_rpm),100);
+    Emm42_Motor_ControlSpeed(&motor_right1,right_sign,absolute_value(right_rpm),100);
+    Emm42_Motor_ControlSpeed(&motor_right2,right_sign,absolute_value(right_rpm),100);
+
 }
+
+
 

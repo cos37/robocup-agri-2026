@@ -8,7 +8,7 @@
 #include "imu.h"
 #include "can.h"
 #include "contor_task.h"
-
+#include "myshell.h"
 
 void Error_Handler(void)
 {
@@ -85,6 +85,7 @@ int main(void) {
     IMU_Init();
     // Peripheral_Task_Create();     // 创建外设任务
     // DisplayDebugTaskCreate();     // 创建显示调试任务
+    xTaskCreate(vShellTask, "Shell", 512, NULL, 2, NULL);
     Create_ControrTask();
     vTaskStartScheduler();      // 启动 FreeRTOS 调度器
   
