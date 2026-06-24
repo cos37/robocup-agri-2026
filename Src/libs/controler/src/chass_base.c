@@ -89,10 +89,10 @@ void Chass_SetSpeed(float liner,float angler)
     uint8_t left_sign = sign_to_binary(left_rpm);
     uint8_t right_sign = sign_to_binary(right_rpm);
 
-    Emm42_Motor_ControlSpeed(&motor_left1,left_sign,absolute_value(left_rpm),100);
-    Emm42_Motor_ControlSpeed(&motor_left2,left_sign,absolute_value(left_rpm),100);
-    Emm42_Motor_ControlSpeed(&motor_right1,right_sign,absolute_value(right_rpm),100);
-    Emm42_Motor_ControlSpeed(&motor_right2,right_sign,absolute_value(right_rpm),100);
+    Emm42_Motor_ControlSpeed(&motor_left1,left_sign,absolute_value(left_rpm),0);
+    Emm42_Motor_ControlSpeed(&motor_left2,left_sign,absolute_value(left_rpm),0);
+    Emm42_Motor_ControlSpeed(&motor_right1,right_sign,absolute_value(right_rpm),0);
+    Emm42_Motor_ControlSpeed(&motor_right2,right_sign,absolute_value(right_rpm),0);
 
 }
 

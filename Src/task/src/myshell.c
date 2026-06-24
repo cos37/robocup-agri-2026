@@ -6,7 +6,7 @@
 #include "task.h"
 #include "shell_port.h"
 #include "myshell.h"
-
+#include <string.h>
 extern Shell shell;
 
 void vShellTask(void *pvParameters) {
@@ -19,11 +19,113 @@ void vShellTask(void *pvParameters) {
 
 int GetCurrentPos(int argc, char *argv[])
 {
-    printf("x = %.2f, y = %.2f, yaw = %.2f",g_robot_pos.x,g_robot_pos.y,g_robot_pos.yaw);
+    printf("x = %.2f, y = %.2f, yaw = %.2f \n",g_robot_pos.x,g_robot_pos.y,g_robot_pos.yaw);
 
     return 0;
 }
 
+int SetNavigationPoint(int argc,char*argv[])
+{
+    if (argc < 4)
+    {
+        printf("Usage: nav <x> <y> <yaw>\r\n");
+        return -1;
+    }
+
+    float x = atof(argv[1]);
+    float y = atof(argv[2]);
+    float yaw = atof(argv[3]);
+
+    if(Navigation_Req(x,y,yaw))
+    {
+        printf("failed\n");
+        return -1;
+    }else
+    {
+        printf("ok\n");
+    }
+    return 0;
+}
+
+int NavPoint(int argc, char *argv[])
+{
+    // 1. 检查参数个数
+    if (argc < 2) {
+        printf("Usage: point <a|b|c|z>\r\n");
+        return -1;   // 必须退出
+    }
+
+    // 2. 使用 strcmp 比较字符串
+    if (strcmp(argv[1], "a") == 0) {
+        printf("move to point a (0.8, 0.8, 0.0)\r\n");
+        Navigation_Req(0.8f, 0.8f, 0.0f);
+    } else if (strcmp(argv[1], "b") == 0) {
+        printf("move to point b (0.8, 0.0, 0.0)\r\n");
+        Navigation_Req(0.8f, 0.0f, 0.0f);
+    } else if (strcmp(argv[1], "c") == 0) {
+        printf("move to point c (0.0, 0.8, 0.0)\r\n");
+        Navigation_Req(0.0f, 0.8f, 0.0f);
+    } else if (strcmp(argv[1], "z") == 0) {
+        printf("move to point z (0.0, 0.0, 0.0)\r\n");
+        Navigation_Req(0.0f, 0.0f, 0.0f);
+    } else {
+        printf("no such point: %s\r\n", argv[1]);
+        return -1;
+    }
+    return 0;
+}
+
+int SetSpeed(int argc,char*argv[])
+{
+    if(argc < 3)
+    {
+        printf("Usage: nav <x> <y> <yaw> \r\n");
+        return -1;
+    }
+
+    float liner = atof(argv[1]);
+    float angler = atof(argv[2]);
+
+    Chass_SetSpeed(liner,angler);
+    return 0;
+
+}
+
+int GetPlus(int argc,char*argv[])
+{
+    printf("left = %d , right = %d \n",Chass_LeftPulse(),Chass_RightPulse());
+    return 0;
+}
+
+
+
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
                  pos, GetCurrentPos, "Show current position");
 
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),  // 类型选 MAIN
+    nav,                                                           // 终端敲的命令名
+    SetNavigationPoint,                                             // 对应的 C 函数
+    "navigation to aim point "                                   // 帮助描述
+);
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),  // 类型选 MAIN
+    speed,                                                           // 终端敲的命令名
+    SetSpeed,                                             // 对应的 C 函数
+    "set chass speed"                                   // 帮助描述
+);
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),  // 类型选 MAIN
+    plus,                                                           // 终端敲的命令名
+    GetPlus,                                             // 对应的 C 函数
+    "get puls"                                   // 帮助描述
+);
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),  // 类型选 MAIN
+    point,                                                           // 终端敲的命令名
+    NavPoint,                                             // 对应的 C 函数
+    "navigation to set point"                                   // 帮助描述
+);

@@ -20,6 +20,7 @@ typedef struct
 
 
 
+
 Navigation_State_t navigation_state = NAVIGATION_STATE_IDLE;
 position_t target={0};
 position_t last = {0};
