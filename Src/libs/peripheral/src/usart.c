@@ -36,7 +36,8 @@ void MX_UART4_Init(void)
     Error_Handler();
   }
   /* USER CODE BEGIN UART4_Init 2 */
-
+  HAL_NVIC_SetPriority(UART4_IRQn, 7, 0); // 抢占优先级5，次优先级0（注意：必须符合FreeRTOS的优先级要求！）
+  HAL_NVIC_EnableIRQ(UART4_IRQn);
   /* USER CODE END UART4_Init 2 */
 
 }
@@ -468,6 +469,10 @@ void USART1_IRQHandler(void)
 void USART2_IRQHandler(void)
 {
   HAL_UART_IRQHandler(&huart2);
+}
+void UART4_IRQHandler(void)
+{
+  HAL_UART_IRQHandler(&huart4);
 }
 void USART6_IRQHandler(void)
 {
