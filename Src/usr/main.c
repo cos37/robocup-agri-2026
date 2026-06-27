@@ -9,6 +9,7 @@
 #include "can.h"
 #include "contor_task.h"
 #include "myshell.h"
+#include "application.h"
 
 void Error_Handler(void)
 {
@@ -87,6 +88,7 @@ int main(void) {
     // DisplayDebugTaskCreate();     // 创建显示调试任务
     xTaskCreate(vShellTask, "Shell", 512, NULL, 2, NULL);
     Create_ControrTask();
+    CreateApplicationTask();
     vTaskStartScheduler();      // 启动 FreeRTOS 调度器
   
     // 如果调度器启动成功，代码不会执行到这里

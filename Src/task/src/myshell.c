@@ -7,6 +7,8 @@
 #include "shell_port.h"
 #include "myshell.h"
 #include <string.h>
+#include "application.h"
+
 extern Shell shell;
 
 void vShellTask(void *pvParameters) {
@@ -97,7 +99,12 @@ int GetPlus(int argc,char*argv[])
     return 0;
 }
 
-
+int ROBOCUPSTART(int argc,char*argv[])
+{
+    AppStart();
+    printf("robocup start !!, hope NO 1 \r\n");
+    return 0;
+}
 
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
                  pos, GetCurrentPos, "Show current position");
@@ -128,4 +135,10 @@ SHELL_EXPORT_CMD(
     point,                                                           // 终端敲的命令名
     NavPoint,                                             // 对应的 C 函数
     "navigation to set point"                                   // 帮助描述
+);
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),  // 类型选 MAIN
+    robocup,                                                           // 终端敲的命令名
+    ROBOCUPSTART,                                             // 对应的 C 函数
+    "robocup strat"                                   // 帮助描述
 );
