@@ -1,6 +1,8 @@
 #ifndef _CHASS_H_
 #define _CHASS_H_
 #include <stdint.h>
+#include <stdbool.h>
+
 #define PI 3.14159265f
 #define TWO_PI 6.2831853f
 #define EMM42_PULSE_PER_ROUND 65536.0f
@@ -37,4 +39,5 @@ int32_t Chass_LeftSpeed(void);
 int32_t Chass_RightSpeed(void);
 void Chass_SetSpeed(float liner,float angler);
 uint8_t Navigation_Req(float aimX,float aimY,float yaw);
+bool NavigationISFree(void);
 #endif

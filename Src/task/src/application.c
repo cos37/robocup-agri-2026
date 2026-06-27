@@ -1,0 +1,124 @@
+#include "application.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "chass.h"
+
+// 类型定义放在最前面
+enum AppState {
+    APPSTATE_IDLE = 0,
+    APPSTATE_A = 1,
+    APPSTATE_B = 2,
+    APPSTATE_C = 3,
+};
+
+struct Position {
+    float x;
+    float y;
+    float yaw;
+};
+
+// 宏定义
+#define POSITION(x, y, yaw) ((struct Position){x, y, yaw})
+
+// 全局变量
+enum AppState AppS = APPSTATE_IDLE;
+struct Position pA[5];
+// struct Position pA2B;
+struct Position pC[12];
+
+// 函数声明（若需要）
+void AppHandler(void* parameters);
+void AppIDLEFunc(void);
+void AppA(void);
+void AppB(void);
+void AppC(void);
+
+// 创建任务
+void CreateApplicationTask(void)
+{
+    // 创建 AppHandler 任务，堆栈大小根据实际调整
+    xTaskCreate(AppHandler, "AppHandler", 256, NULL, tskIDLE_PRIORITY + 8, NULL);
+}
+
+void AppStart(void)
+{
+    AppS = APPSTATE_A;
+}
+// 应用初始化
+void AppInit(void)
+{
+    pA[0] = POSITION(0.75f, 0.0f, 0.0f);
+    pA[1] = POSITION(1.25f, 0.0f, 0.0f);
+    pA[2] = POSITION(1.75f, 0.0f, 0.0f);
+    pA[3] = POSITION(2.25f, 0.0f, 0.0f);
+    pA[4] = POSITION(0.0f, 0.0f, -1.57);
+
+    pC[0] = POSITION(0.0f, -1.9f, 0.0f);
+    pC[1] = POSITION(0.45f, -1.9f,  0.0f);
+    pC[2] = POSITION(0.95f, -1.9f,  0.0f);
+    pC[3] = POSITION(1.45f, -1.9f, 0.0f);
+    pC[4] = POSITION(1.95f, -1.9f,  0.0f);
+    pC[5] = POSITION(2.45f, -1.9f,  0.0f);
+    pC[6] = POSITION(2.45f, -2.7f,  -3.14f);
+    pC[7] = POSITION(1.95f, -2.7f,  -3.14f);
+    pC[8] = POSITION(1.45f, -2.7f,  -3.14f);
+    pC[9] = POSITION(0.95f, -2.7f,  -3.14f);
+    pC[10] = POSITION(0.45f, -2.7f, -3.14f);
+    pC[11] = POSITION(0.00f, -2.7f, -3.14f);
+}
+
+// 主任务循环
+void AppHandler(void* parameters)
+{
+    AppInit();
+    for (;;) {
+        switch (AppS) {
+            case APPSTATE_IDLE:
+                AppIDLEFunc();
+                break;
+            case APPSTATE_A:
+                AppA();
+                break;
+            case APPSTATE_B:
+                AppB();
+                break;
+            case APPSTATE_C:
+                AppC();
+            default:
+                break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));   // 修正延时
+    }
+}
+
+void AppIDLEFunc(void)
+{
+    // 空闲状态处理
+}
+
+void AppA(void)
+{
+    for (int i = 0; i < 5; i++) {
+        Navigation_Req(pA[i].x, pA[i].y, pA[i].yaw);
+        while (!NavigationISFree()) {
+            vTaskDelay(pdMS_TO_TICKS(2000));
+        }
+    }
+    AppS =APPSTATE_C; 
+}
+
+void AppB(void)
+{
+    return ;
+}
+
+void AppC(void)
+{
+    for (int i = 0; i < 12; i++) {
+        Navigation_Req(pC[i].x, pC[i].y, pC[i].yaw);
+        while (!NavigationISFree()) {
+            vTaskDelay(pdMS_TO_TICKS(2000));
+        }
+    }
+    AppS = APPSTATE_IDLE;
+}
