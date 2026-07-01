@@ -31,7 +31,6 @@ void Sensor_CollectTask(void* parameters)
     Chass_BaseInit();
     while (1)
     {
-        
         Chass_SensorQuery();
         float yaw = -get_yaw_float()/180*PI;
         Robot_OdometryUpdate(&g_robot_pos,Chass_LeftPulse(),-Chass_RightPulse(),yaw);

@@ -22,7 +22,6 @@ typedef struct {
 
 static Navigation_State_t navigation_state = NAVIGATION_STATE_IDLE;
 static position_t target = {0};
-static position_t last   = {0};
 static position_t start  = {0};
 
 /*============================ 函数声明 ============================*/
@@ -190,7 +189,7 @@ static void Navigation_TALIGN_Func(void)
 #define MOVE_LINEAR_SPEED    0.2f    // 巡航线速度 (m/s)
 #define MOVE_ANGULAR_KP      1.5f    // 航向比例系数
 #define MOVE_ANGULAR_KD      0.1f    // 航向微分系数
-#define MOVE_ARRIVE_DIST     0.05f   // 到达判定距离 (m)
+#define MOVE_ARRIVE_DIST     0.02f   // 到达判定距离 (m)
 #define MOVE_MIN_LINEAR      0.02f   // 最小线速度 (减速时)
 #define MOVE_MAX_ANGULAR     0.8f    // 最大角速度 (rad/s)
 
