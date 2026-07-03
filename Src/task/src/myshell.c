@@ -95,7 +95,7 @@ int SetSpeed(int argc,char*argv[])
 
 int GetPlus(int argc,char*argv[])
 {
-    printf("left = %d , right = %d \n",Chass_LeftPulse(),Chass_RightPulse());
+    printf("left = %ld , right = %ld \n",Chass_LeftPulse(),Chass_RightPulse());
     return 0;
 }
 
