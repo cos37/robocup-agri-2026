@@ -13,12 +13,12 @@
 #include "arm.h"
 #include "arm_tree.h"
 #include <string.h>
+#include "cmsis_gcc.h"
 
-#define M_PI_2 1.57079632679489661923f
-#define MAX_NODES 10
+#define MAX_NODES 20
 static ArmTreeNode_t node_pool[MAX_NODES] = {0};
-static TransformMatrix g_local_pool[MAX_NODES][2]; 
-static TransformMatrix g_abs_pool[MAX_NODES][2];  
+static TransformMatrix g_local_pool[MAX_NODES][2] __attribute__((section(".ccmram")));
+static TransformMatrix g_abs_pool[MAX_NODES][2] __attribute__((section(".ccmram")));
 //写入索引
 static uint8_t g_local_wr_idx[MAX_NODES]; 
 static uint8_t g_abs_wr_idx[MAX_NODES]; 
@@ -168,14 +168,30 @@ ArmTreeNode_t* FindNodeByName(ArmTreeNode_t* root, const char* name)
     return FindNodeByName(root->next_sibling,name);
 }
 
+/**
+ * @brief 寻找根节点
+ * 
+ * @param node 
+ * @return ArmTreeNode_t* 
+ */
+ArmTreeNode_t* FindRootNode(ArmTreeNode_t* node)
+{
+    ArmTreeNode_t* ret = node;
+    
+    while(ret->parent != NULL)
+    {
+        ret = ret->parent;
+    }
 
+    return ret;
+}
 
 /**
  * @brief 递归更新树中所有节点的绝对变换矩阵,使用了双缓冲和内存屏障来确保线程安全
  * 
  * @param head 
  */
-void ArmTreeNodeUpdate(struct ArmTreeNode* head) {
+void ArmTreeNodeUpdate(ArmTreeNode_t* head) {
 
     if (head == NULL) return;
 
@@ -211,7 +227,7 @@ void ArmTreeNodeUpdate(struct ArmTreeNode* head) {
     ArmTreeNodeUpdate(head->child);
 
     ArmTreeNodeUpdate(head->next_sibling);
-}
+}   
 
 
 /**
@@ -220,7 +236,7 @@ void ArmTreeNodeUpdate(struct ArmTreeNode* head) {
  * @param node 
  * @param new_local 
  */
-void ArmTreeNodeProduceLocal(struct ArmTreeNode* node, TransformMatrix* new_local) {
+void ArmTreeNodeProduceLocal(ArmTreeNode_t* node, TransformMatrix* new_local) {
 
     if (node == NULL || new_local == NULL) return;
 
@@ -266,4 +282,15 @@ TransformMatrix GetTransformBetweenNodes(ArmTreeNode_t* parent, ArmTreeNode_t* c
     TransformMatrix result = mat_multiply(&parent_inv, child_abs);
 
     return result;
+}
+
+/**
+ * @brief 设置节点的 DH 参数
+ * 
+ * @param node
+ * @param dh
+ */
+void SetDHParams(ArmTreeNode_t* node, ModefiedDHParam dh) {
+    if (node == NULL) return;
+    node->dh_param = dh;
 }

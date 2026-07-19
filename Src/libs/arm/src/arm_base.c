@@ -1,73 +1,45 @@
+#include "arm_port.h"
 #include "arm.h"
-#include "emm42_motor.h"
-#include "can.h"
-#include <stdint.h>
 #include "arm_private.h"
 
-#define ARMCAN hcan2
-#define PI 3.1415926f
-#define RAD_PER_PULSE 3200
-Emm42_Motor_t Joint[4] = {0};
+#define MAX_ARM_MOTOR_NUM 5
+static motor_port_t Motor_Pool[MAX_ARM_MOTOR_NUM] = {0};
+static uint8_t is_used_flag[MAX_ARM_MOTOR_NUM] = {0};
 
+motor_port_t* NewMotor(motor_port_t* init)
+{
+    if (init == NULL) return NULL;
 
-/**
- * @brief 机械臂电机初始化
- * 
- */
+    static uint8_t next_id = 0;
+    for (uint8_t i = 0; i < MAX_ARM_MOTOR_NUM; i++) {
+        if (is_used_flag[i] == 0) {
+            motor_port_t* ret = &Motor_Pool[i];
+            ret->set_angle = init->set_angle;
+            ret->get_angle = init->get_angle;
+            ret->joint_min = init->joint_min;
+            ret->joint_max = init->joint_max;
+            ret->reduce = init->reduce;
+            ret->id = next_id++;      // 正确赋值
+            is_used_flag[i] = 1;
+            return ret;
+        }
+    }
+    return NULL;
+}
+
+motor_port_t* GetMotor(uint8_t id)
+{
+    if (id >= MAX_ARM_MOTOR_NUM) return NULL;
+    for (uint8_t i = 0; i < MAX_ARM_MOTOR_NUM; i++) {
+        if (is_used_flag[i] && Motor_Pool[i].id == id) {
+            return &Motor_Pool[i];
+        }
+    }
+    return NULL;
+}
+
 void ArmInit(void)
 {
-    for(uint8_t i = 0;i<4;i++)
-    {
-        Emm42_Motor_Init(&Joint[i],&ARMCAN,i+1);
-        Emm42_Motor_SetEnable(&Joint[i],1);
-    }
-}
-/**
- * @brief 关节控制函数，输入弧度
- * 
- * @param id 
- * @param angler_rad 
- * @param dir 
- */
-void ArmSetJointRad(uint8_t id,float angler_rad,uint8_t dir)
-{
-    uint32_t pulse = (uint32_t)(angler_rad /PI * RAD_PER_PULSE);
-    Emm42_Motor_ControlPosition(&Joint[id],dir,30,0,pulse,1);
-}
-
-/**
- * @brief 关节控制函数，输入角度
- * 
- * @param id 
- * @param angler_deg 
- * @param dir 
- */
-void ArmSetJointDeg(uint8_t id,uint16_t angler_deg,uint8_t dir)
-{
-    uint32_t pulse = (uint32_t)(angler_deg / 180 *3200);
-    Emm42_Motor_ControlPosition(&Joint[id],dir,30,0,pulse,1);
-}
-
-/**
- * @brief 向can总线请求位置信息
- * 
- */
-void ArmGetAngler(void)
-{
-    for(uint8_t i =0 ;i<4;i++)
-    {
-        Emm42_Motor_QueryPosition(&Joint[i]);
-    }
-}
-
-/**
- * @brief 读取对应id的关节角度，单位为弧度
- * 
- * @param id 
- * @return float 
- */
-float ArmReadJointAngler(Emm42_Motor_t* motor)
-{
-    float angler_rad = (float)motor->real_position / RAD_PER_PULSE * PI;
-    return angler_rad;
+    ArmPortInit();
+    ArmFKInit();
 }

@@ -41,6 +41,46 @@ TransformMatrix dh_transform(DHParam param) {
 }
 
 /**
+ * @brief 改进型DH参数
+ * 
+ * @param param 
+ * @return TransformMatrix 
+ */
+TransformMatrix dh_transform_modified(ModefiedDHParam param) {
+    TransformMatrix T = {0};
+    float ct = cosf(param.theta);
+    float st = sinf(param.theta);
+    float ca = cosf(param.alpha);
+    float sa = sinf(param.alpha);
+
+    // 第一行
+    T.m[0][0] = ct;
+    T.m[0][1] = -st;           // 修正：不应乘 ca
+    T.m[0][2] = 0.0f;          // 修正：应为 0
+    T.m[0][3] = param.a;       // 沿 X 轴平移 a
+
+    // 第二行
+    T.m[1][0] = st * ca;
+    T.m[1][1] = ct * ca;
+    T.m[1][2] = -sa;           // 修正：应为 -sinα，而不是 -cosα*sinα
+    T.m[1][3] = -sa * param.d;
+
+    // 第三行
+    T.m[2][0] = st * sa;
+    T.m[2][1] = ct * sa;
+    T.m[2][2] = ca;
+    T.m[2][3] = ca * param.d;
+
+    // 第四行
+    T.m[3][0] = 0.0f;
+    T.m[3][1] = 0.0f;
+    T.m[3][2] = 0.0f;
+    T.m[3][3] = 1.0f;
+
+    return T;
+}
+
+/**
  * @brief 构建一个单位矩阵
  * 
  * @return TransformMatrix 
@@ -390,6 +430,41 @@ TransformMatrix BuildLocalFromDH(DHParam dh, float joint_var) {
 
     return T;
 }
+
+TransformMatrix BuildLocalFromModifiedDH(ModefiedDHParam dh, float joint_var) {
+    float theta = dh.theta + joint_var;   // 实际关节角
+    float ct = cosf(theta), st = sinf(theta);
+    float ca = cosf(dh.alpha), sa = sinf(dh.alpha);
+
+    TransformMatrix T = {0};   // 全部清零
+
+    // 第一行
+    T.m[0][0] = ct;
+    T.m[0][1] = -st;
+    T.m[0][2] = 0.0f;
+    T.m[0][3] = dh.a;          // 沿 X 轴平移 a
+
+    // 第二行
+    T.m[1][0] = st * ca;
+    T.m[1][1] = ct * ca;
+    T.m[1][2] = -sa;
+    T.m[1][3] = -sa * dh.d;    // 沿 Z 轴平移 d 后再与 -sinα 相乘
+
+    // 第三行
+    T.m[2][0] = st * sa;
+    T.m[2][1] = ct * sa;
+    T.m[2][2] = ca;
+    T.m[2][3] = ca * dh.d;     // 沿 Z 轴平移 d 后再与 cosα 相乘
+
+    // 第四行
+    T.m[3][0] = 0.0f;
+    T.m[3][1] = 0.0f;
+    T.m[3][2] = 0.0f;
+    T.m[3][3] = 1.0f;
+
+    return T;
+}
+
 
 /**
  * @brief 矩阵乘法，将结果存储在 C 中

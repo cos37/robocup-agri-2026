@@ -8,6 +8,7 @@
 #include "myshell.h"
 #include <string.h>
 #include "application.h"
+#include "arm_port.h"
 
 extern Shell shell;
 
@@ -106,6 +107,41 @@ int ROBOCUPSTART(int argc,char*argv[])
     return 0;
 }
 
+int ArmPortWrite(int argc,char*argv[])
+{
+    if(argc<3)
+    {
+        printf("Usage: arm_write <joint> <deg> \r\n");
+    }
+    uint8_t id = (uint8_t)atoi(argv[1]);
+    motor_port_t* m=GetMotor(id);
+    float rad = atof(argv[2]) /180.0f *PI/m->reduce;
+    
+    if(m!=NULL)
+    {
+        m->set_angle(rad,m->usr_date);
+        printf("rad = %.2f  \r\n",rad);
+    }
+    return 0;
+}
+
+int ArmPortRead(int argc,char*argv[])
+{
+    if(argc<2)
+    {
+        printf("Usage: arm_read <joint> \r\n");
+    }
+    uint8_t id = (uint8_t)atoi(argv[1]);
+    motor_port_t* m=GetMotor(id);
+    if(m!=NULL)
+    {
+        float deg = m->get_angle(m->usr_date)/PI*180.0f*m->reduce;
+        printf("deg get  %.2f \r\n ",deg);
+        
+    }
+    return 0;
+}
+
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
                  pos, GetCurrentPos, "Show current position");
 
@@ -136,9 +172,24 @@ SHELL_EXPORT_CMD(
     NavPoint,                                             // 对应的 C 函数
     "navigation to set point"                                   // 帮助描述
 );
+
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),  // 类型选 MAIN
     robocup,                                                           // 终端敲的命令名
     ROBOCUPSTART,                                             // 对应的 C 函数
     "robocup strat"                                   // 帮助描述
+);
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),  // 类型选 MAIN
+    arm_write,                                                           // 终端敲的命令名
+    ArmPortWrite,                                             // 对应的 C 函数
+    "arm test to write deg"                                   // 帮助描述
+);
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),  // 类型选 MAIN
+    arm_read,                                                           // 终端敲的命令名
+    ArmPortRead,                                             // 对应的 C 函数
+    "arm test to read deg"                                   // 帮助描述
 );

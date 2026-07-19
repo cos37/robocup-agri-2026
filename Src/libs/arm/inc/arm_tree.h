@@ -3,12 +3,13 @@
 
 #include "arm_matrix.h"
 #include <stdint.h>
-
+#define M_PI_2 1.57079632679489661923f
+#define M_PI 3.14159265358979323846f
 typedef struct ArmTreeNode {
 
     char name[20];                  // 节点唯一名称（用于回调匹配）
 
-    DHParam dh_param;            // 固定几何参数
+    ModefiedDHParam dh_param;            // 固定几何参数
     
     TransformMatrix* p_local;       // 指向当前有效的局部变换矩阵 (生产者提供)
 
@@ -24,12 +25,15 @@ typedef struct ArmTreeNode {
 
 } ArmTreeNode_t;
 
+void SetDHParams(ArmTreeNode_t* node, ModefiedDHParam dh);
 ArmTreeNode_t* NewTreeNode(const char* name);
 void DeleteTreeNode(ArmTreeNode_t* node);
 void LinkParentChild(ArmTreeNode_t* parent, ArmTreeNode_t* child);
 void LinkSibling(ArmTreeNode_t* node, ArmTreeNode_t* sibling);
+ArmTreeNode_t* FindRootNode(ArmTreeNode_t* node);
+ArmTreeNode_t* FindNodeByName(ArmTreeNode_t* root, const char* name);
 TransformMatrix GetTransformBetweenNodes(ArmTreeNode_t* parent, ArmTreeNode_t* child);
-void ArmTreeNodeUpdate(struct ArmTreeNode* head);
-void ArmTreeNodeProduceLocal(struct ArmTreeNode* node, TransformMatrix* new_local);
+void ArmTreeNodeUpdate(ArmTreeNode_t* head);
+void ArmTreeNodeProduceLocal(ArmTreeNode_t* node, TransformMatrix* new_local);
 
 #endif

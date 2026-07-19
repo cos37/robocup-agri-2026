@@ -9,7 +9,7 @@
 #include "hwt101.h"
 #include <stdio.h>
 #include "upbroad.h"
-
+#include "arm.h"
 
 void Sensor_CollectTask(void* parameters);
 void Chass_NavigationTask(void* parameters);
@@ -29,6 +29,7 @@ void Sensor_CollectTask(void* parameters)
 {
     HWT101_Receive_IT_Start();
     Chass_BaseInit();
+    ArmInit();
     while (1)
     {
         Chass_SensorQuery();
