@@ -193,6 +193,31 @@ int Emm42_Motor_ControlPosition(Emm42_Motor_t *motor, uint8_t dir, uint16_t spee
 }
 
 /**
+ * @brief  机械臂专用：位置/角度控制模式
+ */
+int Emm57_Motor_ControlPosition(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed_rpm, uint32_t pulses, uint8_t pos_mode)
+{
+    uint8_t tx_buf[11];
+
+    tx_buf[0] = 0xFB;
+    tx_buf[1] = dir;
+    tx_buf[2] = (uint8_t)((speed_rpm >> 8) & 0xFF);
+    tx_buf[3] = (uint8_t)(speed_rpm & 0xFF);
+
+    // 4字节脉冲数拆分
+    tx_buf[4] = (uint8_t)((pulses >> 24) & 0xFF);
+    tx_buf[5] = (uint8_t)((pulses >> 16) & 0xFF);
+    tx_buf[6] = (uint8_t)((pulses >> 8) & 0xFF);
+    tx_buf[7] = (uint8_t)(pulses & 0xFF);
+    
+    tx_buf[8] = pos_mode; // 0x01相对位置，0x00绝对位置
+    tx_buf[9] = 0x00;     // 立即生效
+    tx_buf[10] = 0x6B;
+    
+    return Emm42_CAN_Send(motor->hcan, motor->id, tx_buf, 11);
+}
+
+/**
  * @brief  向电机发送查询实时位置（里程计）的请求
  */
 int Emm42_Motor_QueryPosition(Emm42_Motor_t *motor)

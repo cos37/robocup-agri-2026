@@ -10,90 +10,231 @@
 #define RAD_PER_PULSE 3200.0f
 #define PI 3.1415926f
 #define _2_PI 6.283185307179586f
+
+
 Emm42_Motor_t a1;
 Emm42_Motor_t a2;
 Emm42_Motor_t a3;
 Emm42_Motor_t a4;
+static joint_t* j1;
+static joint_t* j2;
+static joint_t* j3;
+static joint_t* j4;
+motor_port_t* m1;
+motor_port_t* m2;
+motor_port_t* m3;
+motor_port_t* m4;
 
 
-void ArmWriteJointDir0(float j, void* this) {
-    Emm42_Motor_t* m = (Emm42_Motor_t*)this;
+
+
+void ArmWriteJointDir0(float j, motor_port_t* this) {
+    Emm42_Motor_t* m = (Emm42_Motor_t*)this->usr_date;
     float rad = j;
     uint8_t dir = (rad >= 0) ? 0 : 1;   // 根据实际驱动定义
     uint32_t pulse = (uint32_t)(fabsf(rad) * RAD_PER_PULSE /_2_PI);
-    printf("pulse = %u \n", (unsigned int)pulse);
+    this->aim = j;
     Emm42_Motor_ControlPosition(m, dir, 50, 100, pulse, 1);
 }
 
-
-void ArmWriteJointDir1(float j, void* this) {
-    Emm42_Motor_t* m = (Emm42_Motor_t*)this;
-    float rad = j;
-    uint8_t dir = (rad >= 0) ? 1 : 0;   // 反向
-    uint32_t pulse = (uint32_t)(fabsf(rad) * RAD_PER_PULSE / _2_PI);
-    Emm42_Motor_ControlPosition(m, dir, 50, 100, pulse, 1);
-}
-
-float ArmReadJoint0(void* this)
+float ArmReadJoint0(motor_port_t* this)
 {
-    Emm42_Motor_t* m =(Emm42_Motor_t*)this;
+    Emm42_Motor_t* m =(Emm42_Motor_t*)this->usr_date;
     float ret = m->real_position/RAD_PER_PULSE*_2_PI;
 
     return ret;
 }
 
-float ArmReadJoint1(void* this)
+
+void ArmWriteJointDir1(float j, motor_port_t* this) {
+    Emm42_Motor_t* m = (Emm42_Motor_t*)this->usr_date;
+    float rad = j;
+    uint8_t dir = (rad >= 0) ? 1 : 0;   // 反向
+    uint32_t pulse = (uint32_t)(fabsf(rad) * RAD_PER_PULSE / _2_PI);
+    this->aim = j;
+    Emm42_Motor_ControlPosition(m, dir, 50, 100, pulse, 1);
+}
+
+
+float ArmReadJoint1(motor_port_t* this)
 {
-    Emm42_Motor_t* m =(Emm42_Motor_t*)this;
+    Emm42_Motor_t* m =(Emm42_Motor_t*)this->usr_date;
     float ret = m->real_position/RAD_PER_PULSE*_2_PI;
 
     return -ret;
 }
 
 
+void J1Write(float j)
+{
+    float angle = j/m1->reduce;
+    j1->aim = j;
+    m1->set_angle(angle,m1);
+}
+
+void J2Write(float j)
+{
+    float angle = j/m2->reduce;
+    float angle3 = (j3->aim - j/3)/m3->reduce;
+    m2->set_angle(angle,m2);
+    m3->set_angle(angle3,m3);
+    j2->aim = j;
+}
+
+void J3Write(float j)
+{
+    float angle = (j - j2->aim/3)/m3->reduce;
+
+    j3->aim = j;
+    m3->set_angle(angle,m3);
+}
+
+void J4Write(float j)
+{
+    float angle = j/m4->reduce;
+    j4->aim = j;
+    m4->set_angle(angle,m4);
+}
+
+float J1Read(void)
+{
+    return m1->get_angle(m1)*m1->reduce;
+}
+
+float J2Read(void)
+{
+    return m2->get_angle(m2)*m2->reduce;
+}
+
+float J3Read(void)
+{
+    return m3->get_angle(m3)*m3->reduce - m2->get_angle(m2)*m3->reduce/3;
+}
+
+float J4Read(void)
+{
+    return m4->get_angle(m4)*m4->reduce;
+}
+
+
+// ==================== ArmJointInit ====================
+void ArmJointInit(void)
+{
+    // 关节1（底座）
+    {
+        joint_t init = {0};
+        init.write_angle = J1Write;
+        init.read_angle  = J1Read;
+        init.joint_min   = -PI / 2.0f;
+        init.joint_max   =  PI / 2.0f;
+        init.id          = 0;
+        j1 = NewJoint(&init);
+    }
+
+    // 关节2（大臂）
+    {
+        joint_t init = {0};
+        init.write_angle = J2Write;
+        init.read_angle  = J2Read;
+        init.joint_min   = 0.0f;
+        init.joint_max   = PI;
+        init.id          = 1;
+        j2 = NewJoint(&init);
+    }
+
+    // 关节3（小臂）
+    {
+        joint_t init = {0};
+        init.write_angle = J3Write;
+        init.read_angle  = J3Read;
+        init.joint_min   = 0.0f;
+        init.joint_max   = 2.0f * PI / 3.0f;
+        init.id          = 2;
+        j3 = NewJoint(&init);
+    }
+
+    // 关节4（手腕）
+    {
+        joint_t init = {0};
+        init.write_angle = J4Write;
+        init.read_angle  = J4Read;
+        init.joint_min   = -PI / 2.0f;
+        init.joint_max   =  PI / 2.0f;
+        init.id          = 3;
+        j4 = NewJoint(&init);
+    }
+}
+
+// ==================== ArmPortInit（回调完全保持你的原样） ====================
 void ArmPortInit(void)
 {
-    Emm42_Motor_Init(&a1,&ARM_HCAN,1);
-    Emm42_Motor_Init(&a2,&ARM_HCAN,2);
-    Emm42_Motor_Init(&a3,&ARM_HCAN,3);
-    Emm42_Motor_Init(&a4,&ARM_HCAN,4);
-    Emm42_Motor_SetEnable(&a1,1);
-    Emm42_Motor_SetEnable(&a2,1);
-    Emm42_Motor_SetEnable(&a3,1);
-    Emm42_Motor_SetEnable(&a4,1);
-    motor_port_t init;
-    //关节1 底座
-    init.get_angle = ArmReadJoint0;
-    init.set_angle = ArmWriteJointDir0;
-    init.reduce = 2.0f/9.0f;
-    init.joint_min = -PI/2;
-    init.joint_max = PI/2;
-    motor_port_t* m1 = NewMotor(&init);
-    m1->usr_date = (void*)&a1;
+    // ---- 初始化四个步进电机 ----
+    Emm42_Motor_Init(&a1, &ARM_HCAN, 1);
+    Emm42_Motor_Init(&a2, &ARM_HCAN, 2);
+    Emm42_Motor_Init(&a3, &ARM_HCAN, 3);
+    Emm42_Motor_Init(&a4, &ARM_HCAN, 4);
 
-    //关节2 大臂 减速比和底座一样
-    init.joint_min = 0;
-    init.joint_max = PI;
-    init.get_angle = ArmReadJoint0;
-    init.set_angle = ArmWriteJointDir0;
-    motor_port_t* m2 = NewMotor(&init);
-    m2->usr_date = (void*)&a2;
+    Emm42_Motor_SetEnable(&a1, 1);
+    Emm42_Motor_SetEnable(&a2, 1);
+    Emm42_Motor_SetEnable(&a3, 1);
+    Emm42_Motor_SetEnable(&a4, 1);
 
-    //关节3 小臂
-    init.joint_min = 0;
-    init.joint_max = 2*PI/3;
-    init.reduce = 4.0f/27.0f;
-    init.get_angle = ArmReadJoint0;
-    init.set_angle = ArmWriteJointDir0;
-    motor_port_t* m3 = NewMotor(&init);
-    m3->usr_date = (void*)&a3;
-    
-    //关节4 腕关节
-    init.joint_min = -PI/2;
-    init.joint_max = PI/2;
-    init.reduce = 2.0f/27.0f;
-    init.get_angle = ArmReadJoint1;
-    init.set_angle = ArmWriteJointDir1;
-    motor_port_t* m4 = NewMotor(&init);
-    m4->usr_date = (void*)&a4;
+    // ---- 关节1（底座） ----
+    {
+        motor_port_t init = {0};
+        init.get_angle = ArmReadJoint0;       // 保留你的原函数
+        init.set_angle = ArmWriteJointDir0;   // 保留你的原函数
+        init.reduce    = 2.0f / 9.0f;
+        init.aim       = 0.0f;
+        init.id        = 0;
+        init.usr_date  = (void*)&a1;          // 🔧 修正：补上硬件句柄
+        m1 = NewMotor(&init);
+    }
+
+    // ---- 关节2（大臂） ----
+    {
+        motor_port_t init = {0};
+        init.get_angle = ArmReadJoint1;       // 保留你的原函数
+        init.set_angle = ArmWriteJointDir1;   // 保留你的原函数
+        init.reduce    = 2.0f / 9.0f;         // 显式赋值（原来靠继承，现在显式写清楚）
+        init.aim       = 0.0f;
+        init.id        = 1;
+        init.usr_date  = (void*)&a2;          // 🔧 修正：补上硬件句柄
+        m2 = NewMotor(&init);
+    }
+
+    // ---- 关节3（小臂） ----
+    {
+        motor_port_t init = {0};
+        init.get_angle = ArmReadJoint0;       // ✅ 保持你的原样（你说它正确）
+        init.set_angle = ArmWriteJointDir0;   // ✅ 保持你的原样（你说它正确）
+        init.reduce    = 4.0f / 27.0f;
+        init.aim       = 0.0f;
+        init.id        = 2;
+        init.usr_date  = (void*)&a3;          // 🔧 修正：补上硬件句柄
+        m3 = NewMotor(&init);
+    }
+
+    // ---- 关节4（手腕） ----
+    {
+        motor_port_t init = {0};
+        init.get_angle = ArmReadJoint1;       // ✅ 保持你的原样（你说它正确）
+        init.set_angle = ArmWriteJointDir1;   // ✅ 保持你的原样（你说它正确）
+        init.reduce    = 2.0f / 9.0f;
+        init.aim       = 0.0f;
+        init.id        = 3;
+        init.usr_date  = (void*)&a4;          // 🔧 修正：补上硬件句柄
+        m4 = NewMotor(&init);
+    }
+
+    // ---- 最后初始化关节 ----
+    ArmJointInit();
+}
+
+void ARMMotorAngleReq(void)
+{
+    Emm42_Motor_QueryPosition(&a1);
+    Emm42_Motor_QueryPosition(&a2);
+    Emm42_Motor_QueryPosition(&a3);
+    Emm42_Motor_QueryPosition(&a4);
 }

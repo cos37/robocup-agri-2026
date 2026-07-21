@@ -35,6 +35,8 @@ int Emm42_Motor_ControlSpeed(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed_r
 // 4. 机械臂专用的【位置控制】接口
 int Emm42_Motor_ControlPosition(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed_rpm, uint8_t acc, uint32_t pulses, uint8_t pos_mode);
 
+int Emm57_Motor_ControlPosition(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed_rpm, uint32_t pulses, uint8_t pos_mode);
+
 // 5. 读取实时位置指令（触发电机上报）
 int Emm42_Motor_QueryPosition(Emm42_Motor_t *motor);
 

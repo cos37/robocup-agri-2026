@@ -15,14 +15,14 @@
 #include "arm.h"
 
 
-ArmTreeNode_t* base;
-ArmTreeNode_t* j1;
-ArmTreeNode_t* j2;
-ArmTreeNode_t* j3;
-ArmTreeNode_t* dummpy_j34;
-ArmTreeNode_t* j4;
-ArmTreeNode_t* dummpy_link1;
-ArmTreeNode_t* e_grab;
+static ArmTreeNode_t* base;
+static ArmTreeNode_t* j1;
+static ArmTreeNode_t* j2;
+static ArmTreeNode_t* j3;
+static ArmTreeNode_t* dummpy_j34;
+static ArmTreeNode_t* j4;
+static ArmTreeNode_t* dummpy_link1;
+static ArmTreeNode_t* e_grab;
 
 void ArmFKInit(void)
 {
@@ -65,10 +65,6 @@ void ArmFKInit(void)
 }
 
 
-void J1Update(void)
-{
-
-}
 
 
 void SwichJointToQ(float j2, float j3, float *q2, float *q3)

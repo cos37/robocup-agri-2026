@@ -15,22 +15,24 @@ void Sensor_CollectTask(void* parameters);
 void Chass_NavigationTask(void* parameters);
 void vCanTxTask(void *pvParameters);
 void vTaskControlSpeed(void*pvparmeters);
+void vArmSensorCollect(void*pvparmeters);
 
 void Create_ControrTask(void)
 {
     xTaskCreate(Sensor_CollectTask,"Sensor_collect",1024,NULL,tskIDLE_PRIORITY + 13, NULL);
     xTaskCreate(Chass_NavigationTask,"Navigation",1024,NULL,tskIDLE_PRIORITY + 9, NULL);
     xTaskCreate(vCanTxTask, "CanTx", 256, NULL, tskIDLE_PRIORITY + 12, NULL);
-    // xTaskCreate(vTaskControlSpeed, "ControlSpeed", 512, NULL, tskIDLE_PRIORITY + 11, NULL);
+    xTaskCreate(vArmSensorCollect, "ArmControl", 1024, NULL, tskIDLE_PRIORITY + 11, NULL);
 }
+
 
 
 void Sensor_CollectTask(void* parameters)
 {
     HWT101_Receive_IT_Start();
     Chass_BaseInit();
-    ArmInit();
-    while (1)
+    
+    for (;;)
     {
         Chass_SensorQuery();
         float yaw = -get_yaw_float()/180*PI;
@@ -39,6 +41,8 @@ void Sensor_CollectTask(void* parameters)
         /* code */
     }
 }
+
+
 
 void Chass_NavigationTask(void* parameters)
 {
@@ -65,75 +69,13 @@ void vCanTxTask(void *pvParameters)
     }
 }
 
-// /**
-//  * 接收上位机指令,对轮速做插值,发送角度给机械臂
-//  */
-// typedef struct {
-//     int32_t start_left_rpm;   // 左轮转速 (rpm)
-//     int32_t start_right_rpm;  // 右轮转速
-//     uint32_t duration;         // 插值总时长 (秒)
-//     uint32_t elapsed;          // 已经过时间
-//     bool active;            // 是否正在插值
-// } Interpolator;
-
-// int8_t sign_to_binary(int32_t x) {
-//     return x > 0 ? 0 : 1;
-// }
-
-// uint16_t absolute_value(int32_t x) {
-//     return x >= 0 ? x : -x;
-// }
-
-// void vTaskControlSpeed(void*pvparmeters)
-// {
-//     motor_cmd_t cmd;
-//     cmd.frame_received = false;
-//     cmd.left_wheel_rpm = 0;
-//     cmd.right_wheel_rpm = 0;
-//     Chass_Receive_IT_Start();
-//     Interpolator interpolator = {0};
-//     uint32_t start_tick = 0;
-//     while(1)
-//     {
-//         if(get_motor_command(&cmd)) {
-//             // 收到新指令，启动插值
-//             interpolator.start_left_rpm = cmd.left_wheel_rpm;
-//             interpolator.start_right_rpm = cmd.right_wheel_rpm;
-//             interpolator.duration = 50; // 50ms插值
-//             interpolator.elapsed = 0;
-//             interpolator.active = true;
-//             start_tick = HAL_GetTick(); // 记录开始时间
-
-//         }else{//准备插值
-//             int32_t left_speed = 0;
-//             int32_t right_speed =0;
-//             // printf("cmd.left_wheel_rpm = %ld ,cmd.right_wheel_rpm = %ld \n",cmd.left_wheel_rpm,-cmd.right_wheel_rpm);
-//             if(interpolator.active) {
-//                 uint32_t now = HAL_GetTick();
-//                 interpolator.elapsed = now - start_tick;
-//                 if(interpolator.elapsed >= interpolator.duration) {
-//                     // 插值完成
-//                     left_speed = cmd.left_wheel_rpm;
-//                     right_speed = cmd.right_wheel_rpm;
-//                     interpolator.active = false;
-//                 } else {
-//                     // 线性插值计算当前速度
-//                     float t = (float)interpolator.elapsed / interpolator.duration;
-//                     left_speed = (int32_t)(interpolator.start_left_rpm + t * (cmd.left_wheel_rpm - interpolator.start_left_rpm));
-//                     right_speed = (int32_t)(interpolator.start_right_rpm + t * (cmd.right_wheel_rpm - interpolator.start_right_rpm));
-//                 }
-//             } else {
-//                 // 没有新指令，保持当前速度
-//                 left_speed = cmd.left_wheel_rpm;
-//                 right_speed = cmd.right_wheel_rpm;
-                            
-//             }
-//             uint8_t left_sign = sign_to_binary(left_speed);
-//             uint8_t right_sign = sign_to_binary(right_speed);
-//             Chass_SetSpeed(absolute_value(left_speed), left_sign, 0, 1);
-//             Chass_SetSpeed(absolute_value(right_speed), right_sign, 0, 0);  //发送速度
-
-//         }
-//         vTaskDelay(pdMS_TO_TICKS(10));
-//     }
-// }
+void vArmSensorCollect(void*pvparmeters)
+{
+    ArmInit();
+    for (;;)
+    {
+        ARMMotorAngleReq();
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    
+}

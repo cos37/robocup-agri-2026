@@ -114,12 +114,16 @@ int ArmPortWrite(int argc,char*argv[])
         printf("Usage: arm_write <joint> <deg> \r\n");
     }
     uint8_t id = (uint8_t)atoi(argv[1]);
-    motor_port_t* m=GetMotor(id);
-    float rad = atof(argv[2]) /180.0f *PI/m->reduce;
+    joint_t* m = GetJoint(id);
+    if(m==NULL)
+    {
+        printf("no such joint \r\n");
+    }
+    float rad = atof(argv[2]) /180.0f *PI;
     
     if(m!=NULL)
     {
-        m->set_angle(rad,m->usr_date);
+        m->write_angle(rad);
         printf("rad = %.2f  \r\n",rad);
     }
     return 0;
@@ -132,10 +136,10 @@ int ArmPortRead(int argc,char*argv[])
         printf("Usage: arm_read <joint> \r\n");
     }
     uint8_t id = (uint8_t)atoi(argv[1]);
-    motor_port_t* m=GetMotor(id);
+    joint_t* m=GetJoint(id);
     if(m!=NULL)
     {
-        float deg = m->get_angle(m->usr_date)/PI*180.0f*m->reduce;
+        float deg = m->read_angle()/PI*180.0f;
         printf("deg get  %.2f \r\n ",deg);
         
     }
