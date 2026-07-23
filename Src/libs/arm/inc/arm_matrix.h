@@ -46,4 +46,5 @@ TransformMatrix transform_inverse(TransformMatrix T);
 void mat_multiply_to(const TransformMatrix* A, const TransformMatrix* B, TransformMatrix* C);
 TransformMatrix BuildLocalFromModifiedDH(ModefiedDHParam dh, float joint_var);
 TransformMatrix BuildLocalFromDH(DHParam dh, float joint_var);
+
 #endif

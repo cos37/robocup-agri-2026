@@ -431,6 +431,13 @@ TransformMatrix BuildLocalFromDH(DHParam dh, float joint_var) {
     return T;
 }
 
+/**
+ * @brief 根据实际改进型DH参数生成齐次变换矩阵
+ * 
+ * @param dh 
+ * @param joint_var 
+ * @return TransformMatrix 
+ */
 TransformMatrix BuildLocalFromModifiedDH(ModefiedDHParam dh, float joint_var) {
     float theta = dh.theta + joint_var;   // 实际关节角
     float ct = cosf(theta), st = sinf(theta);

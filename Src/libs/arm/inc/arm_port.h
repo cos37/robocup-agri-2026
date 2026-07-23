@@ -39,4 +39,5 @@ joint_t* NewJoint(joint_t* init);
 joint_t* GetJoint(uint8_t id);
 void ArmPortInit(void);
 void ARMMotorAngleReq(void);
+uint32_t GetTick_ms(void);
 #endif

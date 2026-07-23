@@ -96,6 +96,10 @@ joint_t* GetJoint(uint8_t id)
     return NULL;
 }
 
+__attribute__((weak)) uint32_t GetTick_ms(void) {
+    return 0; 
+}
+
 void ArmInit(void)
 {
     ArmPortInit();

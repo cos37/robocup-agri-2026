@@ -4,10 +4,11 @@
 #include <math.h>
 #include "can.h"
 #include <stdio.h>
-
+#include "stm32f4xx_hal.h"
 
 #define ARM_HCAN hcan2
 #define RAD_PER_PULSE 3200.0f
+#define READ_PER_PULSE 65536.0f
 #define PI 3.1415926f
 #define _2_PI 6.283185307179586f
 
@@ -40,8 +41,7 @@ void ArmWriteJointDir0(float j, motor_port_t* this) {
 float ArmReadJoint0(motor_port_t* this)
 {
     Emm42_Motor_t* m =(Emm42_Motor_t*)this->usr_date;
-    float ret = m->real_position/RAD_PER_PULSE*_2_PI;
-
+    float ret = m->real_position/READ_PER_PULSE*_2_PI;
     return ret;
 }
 
@@ -59,7 +59,7 @@ void ArmWriteJointDir1(float j, motor_port_t* this) {
 float ArmReadJoint1(motor_port_t* this)
 {
     Emm42_Motor_t* m =(Emm42_Motor_t*)this->usr_date;
-    float ret = m->real_position/RAD_PER_PULSE*_2_PI;
+    float ret = m->real_position/READ_PER_PULSE*_2_PI;
 
     return -ret;
 }
@@ -91,7 +91,7 @@ void J3Write(float j)
 
 void J4Write(float j)
 {
-    float angle = j/m4->reduce;
+    float angle = j / m4->reduce;
     j4->aim = j;
     m4->set_angle(angle,m4);
 }
@@ -108,7 +108,8 @@ float J2Read(void)
 
 float J3Read(void)
 {
-    return m3->get_angle(m3)*m3->reduce - m2->get_angle(m2)*m3->reduce/3;
+
+    return m3->get_angle(m3)*m3->reduce + m2->get_angle(m2)*m2->reduce/3;
 }
 
 float J4Read(void)
@@ -165,6 +166,10 @@ void ArmJointInit(void)
     }
 }
 
+uint32_t GetTick_ms(void) { 
+    return HAL_GetTick();
+}
+
 // ==================== ArmPortInit（回调完全保持你的原样） ====================
 void ArmPortInit(void)
 {
@@ -208,7 +213,7 @@ void ArmPortInit(void)
         motor_port_t init = {0};
         init.get_angle = ArmReadJoint0;       // ✅ 保持你的原样（你说它正确）
         init.set_angle = ArmWriteJointDir0;   // ✅ 保持你的原样（你说它正确）
-        init.reduce    = 4.0f / 27.0f;
+        init.reduce    = 2.0f / 27.0f;
         init.aim       = 0.0f;
         init.id        = 2;
         init.usr_date  = (void*)&a3;          // 🔧 修正：补上硬件句柄
@@ -238,3 +243,4 @@ void ARMMotorAngleReq(void)
     Emm42_Motor_QueryPosition(&a3);
     Emm42_Motor_QueryPosition(&a4);
 }
+

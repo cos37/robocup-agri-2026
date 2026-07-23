@@ -75,6 +75,7 @@ void vArmSensorCollect(void*pvparmeters)
     for (;;)
     {
         ARMMotorAngleReq();
+        ArmHandle();
         vTaskDelay(pdMS_TO_TICKS(20));
     }
     

@@ -8,6 +8,7 @@
 #include "myshell.h"
 #include <string.h>
 #include "application.h"
+#include "arm.h"
 #include "arm_port.h"
 
 extern Shell shell;
@@ -112,6 +113,7 @@ int ArmPortWrite(int argc,char*argv[])
     if(argc<3)
     {
         printf("Usage: arm_write <joint> <deg> \r\n");
+        return -1;
     }
     uint8_t id = (uint8_t)atoi(argv[1]);
     joint_t* m = GetJoint(id);
@@ -134,6 +136,7 @@ int ArmPortRead(int argc,char*argv[])
     if(argc<2)
     {
         printf("Usage: arm_read <joint> \r\n");
+        return -1;
     }
     uint8_t id = (uint8_t)atoi(argv[1]);
     joint_t* m=GetJoint(id);
@@ -145,6 +148,34 @@ int ArmPortRead(int argc,char*argv[])
     }
     return 0;
 }
+
+
+int IKReq(int argc,char*argv[])
+{
+    if(argc<5)
+    {
+        printf("Usage: ik <x> <y> <z> <pitch>\r\n");
+        return -1;
+    }
+
+    float x = atof(argv[1]);
+    float y = atof(argv[2]);
+    float z = atof(argv[3]);
+    float pitch = atof(argv[4]);
+    int s = ArmReq(x,y,z,pitch,NULL);
+    if(s)
+    {
+        printf("Arm State is not IDLE,is %d \r\n",s);
+        return -1;
+    }
+    
+    return 0;
+}
+
+// void TreePrint(int argc,char*argv[])
+// {
+//     GetTransformBetweenNodes
+// }
 
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
                  pos, GetCurrentPos, "Show current position");
@@ -196,4 +227,11 @@ SHELL_EXPORT_CMD(
     arm_read,                                                           // 终端敲的命令名
     ArmPortRead,                                             // 对应的 C 函数
     "arm test to read deg"                                   // 帮助描述
+);
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),  // 类型选 MAIN
+    ik,                                                           // 终端敲的命令名
+    IKReq,                                             // 对应的 C 函数
+    "arm move to position"                                   // 帮助描述
 );
