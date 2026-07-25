@@ -3,6 +3,7 @@
 #include "task.h"
 #include "chass.h"
 #include "tim.h"
+#include "arm.h"
 
 // 类型定义放在最前面
 enum AppState {
@@ -28,14 +29,37 @@ void GrabClose(void)
     set_servo_angle(115);
 }
 
-#define FRUIT_OFFENCE 0.38
+#define FRUIT_OFFENCE 0.38f
 
-struct Position fruit_left;
-struct Position fruit_right;
 
-void GrabLeft(struct Position p)
+
+void GrabALeftRight(struct Position p,int l_r)
 {
-    
+    // struct Position aim = POSITION(p.x,p.y+FRUIT_OFFENCE*l_r,p.yaw);
+
+    float aim_x = p.x - g_robot_pos.x;
+    float aim_y = p.y + FRUIT_OFFENCE*l_r - g_robot_pos.y;
+    float aim_z = -0.2;
+
+    ArmReq(aim_x,aim_y,0.0f,0,2);
+    GrabOpen();
+    while (!IsArmFree()){
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    ArmReq(aim_x,aim_y,aim_z,0.0f,2);
+    GrabClose();
+    while (!IsArmFree()){
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    ArmReq(aim_x,aim_y,0.0f,0.0f,2);
+    while (!IsArmFree()){
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    GrabOpen();
+    ArmReq(0.25f,0.0f,0.0f,0.0f,2);
+    while (!IsArmFree()){
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
 }
 
 
@@ -122,9 +146,13 @@ void AppA(void)
 {
     for (int i = 0; i < 5; i++) {
         Navigation_Req(pA[i].x, pA[i].y, pA[i].yaw);
-        while (!NavigationISFree()) {
-            vTaskDelay(pdMS_TO_TICKS(2000));
-        }
+        // while (!NavigationISFree()) 
+        // {
+        //     vTaskDelay(pdMS_TO_TICKS(2000));
+        // }
+        while (!NavigationISFree()) ;
+        GrabALeftRight(pA[i],1);
+        GrabALeftRight(pA[i],-1);
     }
     AppS =APPSTATE_C; 
 }
@@ -138,9 +166,15 @@ void AppC(void)
 {
     for (int i = 0; i < 12; i++) {
         Navigation_Req(pC[i].x, pC[i].y, pC[i].yaw);
-        while (!NavigationISFree()) {
-            vTaskDelay(pdMS_TO_TICKS(2000));
-        }
+        while (!NavigationISFree());
+        // while (!NavigationISFree()) {
+        //     vTaskDelay(pdMS_TO_TICKS(2000));
+        // }
+        GrabALeftRight(pC[i],1);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        GrabALeftRight(pC[i],-1);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+
     }
     AppS = APPSTATE_IDLE;
 }
