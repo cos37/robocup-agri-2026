@@ -7,6 +7,7 @@
 #include "usart.h"
 #include "imu.h"
 #include "can.h"
+#include "tim.h"
 #include "contor_task.h"
 #include "myshell.h"
 #include "application.h"
@@ -82,6 +83,7 @@ int main(void) {
     MX_USART6_UART_Init();
     MX_CAN1_Init();
     MX_CAN2_Init();
+    HAL_TIM3_Init();
     Sys_CAN_Filter_Config();
     IMU_Init();
     // Peripheral_Task_Create();     // 创建外设任务

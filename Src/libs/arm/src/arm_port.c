@@ -35,7 +35,7 @@ void ArmWriteJointDir0(float j, motor_port_t* this) {
     uint8_t dir = (rad >= 0) ? 0 : 1;   // 根据实际驱动定义
     uint32_t pulse = (uint32_t)(fabsf(rad) * RAD_PER_PULSE /_2_PI);
     this->aim = j;
-    Emm42_Motor_ControlPosition(m, dir, 50, 100, pulse, 1);
+    Emm42_Motor_ControlPosition(m, dir, 100, 100, pulse, 1);
 }
 
 float ArmReadJoint0(motor_port_t* this)
@@ -52,7 +52,7 @@ void ArmWriteJointDir1(float j, motor_port_t* this) {
     uint8_t dir = (rad >= 0) ? 1 : 0;   // 反向
     uint32_t pulse = (uint32_t)(fabsf(rad) * RAD_PER_PULSE / _2_PI);
     this->aim = j;
-    Emm42_Motor_ControlPosition(m, dir, 50, 100, pulse, 1);
+    Emm42_Motor_ControlPosition(m, dir, 100, 100, pulse, 1);
 }
 
 

@@ -2,6 +2,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "chass.h"
+#include "tim.h"
 
 // 类型定义放在最前面
 enum AppState {
@@ -16,6 +17,27 @@ struct Position {
     float y;
     float yaw;
 };
+
+void GrabOpen(void)
+{
+    set_servo_angle(70);
+}
+
+void GrabClose(void)
+{
+    set_servo_angle(115);
+}
+
+#define FRUIT_OFFENCE 0.38
+
+struct Position fruit_left;
+struct Position fruit_right;
+
+void GrabLeft(struct Position p)
+{
+    
+}
+
 
 // 宏定义
 #define POSITION(x, y, yaw) ((struct Position){x, y, yaw})

@@ -5,7 +5,7 @@
 #include "lvgl.h"
 
 TIM_HandleTypeDef htim6;
-
+TIM_HandleTypeDef htim3;
 /* 覆盖 HAL 的弱函数，让 HAL 用 TIM6 而不是 SysTick */
 HAL_StatusTypeDef HAL_InitTick(uint32_t TickPriority)
 {
@@ -24,6 +24,45 @@ HAL_StatusTypeDef HAL_InitTick(uint32_t TickPriority)
 
     return HAL_OK;
 }
+
+HAL_StatusTypeDef HAL_TIM3_Init(void)
+{
+    __HAL_RCC_TIM3_CLK_ENABLE();
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+
+    GPIO_InitTypeDef gpio_init = {0};
+    gpio_init.Pin = GPIO_PIN_1;
+    gpio_init.Mode = GPIO_MODE_AF_PP;
+    gpio_init.Pull = GPIO_NOPULL;
+    gpio_init.Speed = GPIO_SPEED_FREQ_HIGH;
+    gpio_init.Alternate = GPIO_AF2_TIM3;   // TIM3 的 AF 映射为 2
+    HAL_GPIO_Init(GPIOB, &gpio_init);
+
+    
+    htim3.Instance = TIM3;
+    htim3.Init.Prescaler = 839;           // 84MHz / (839+1) = 100kHz
+    htim3.Init.CounterMode = TIM_COUNTERMODE_UP;
+    htim3.Init.Period = 1999;             // 100kHz / (1999+1) = 50Hz
+    htim3.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    htim3.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
+    HAL_TIM_PWM_Init(&htim3);
+
+    TIM_OC_InitTypeDef sConfigOC = {0};
+    sConfigOC.OCMode = TIM_OCMODE_PWM1;
+    sConfigOC.Pulse = 150;                // 初始值 1.5ms（90°中位）
+    sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
+    sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
+    HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_4);
+    HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_4);
+
+}
+
+
+void set_servo_angle(uint8_t angle) {
+    uint16_t ccr = 50 + (uint16_t)((float)angle / 180.0f * 200.0f);
+    __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_4, ccr);
+}
+
 
 /* TIM6 中断服务函数 */
 void TIM6_DAC_IRQHandler(void)

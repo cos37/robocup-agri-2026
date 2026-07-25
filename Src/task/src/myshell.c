@@ -10,6 +10,7 @@
 #include "application.h"
 #include "arm.h"
 #include "arm_port.h"
+#include "tim.h"
 
 extern Shell shell;
 
@@ -162,7 +163,7 @@ int IKReq(int argc,char*argv[])
     float y = atof(argv[2]);
     float z = atof(argv[3]);
     float pitch = atof(argv[4]);
-    int s = ArmReq(x,y,z,pitch,NULL);
+    int s = ArmReq(x,y,z,pitch,2);
     if(s)
     {
         printf("Arm State is not IDLE,is %d \r\n",s);
@@ -176,6 +177,18 @@ int IKReq(int argc,char*argv[])
 // {
 //     GetTransformBetweenNodes
 // }
+
+int MyServe(int argc,char*argv[])
+{
+    if(argc<2)
+    {
+        printf("Usage: serve <angle> \r\n");
+        return -1;
+    }
+    uint8_t angle = (uint8_t)atoi(argv[1]);
+    set_servo_angle(angle);
+    return 0;
+}
 
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
                  pos, GetCurrentPos, "Show current position");
@@ -234,4 +247,10 @@ SHELL_EXPORT_CMD(
     ik,                                                           // 终端敲的命令名
     IKReq,                                             // 对应的 C 函数
     "arm move to position"                                   // 帮助描述
+);
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),  // 类型选 MAIN
+    serve,                                                           // 终端敲的命令名
+    MyServe,                                             // 对应的 C 函数
+    "set serve angle"                                   // 帮助描述
 );
