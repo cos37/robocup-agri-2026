@@ -21,7 +21,7 @@ void Create_ControrTask(void)
 {
     xTaskCreate(Sensor_CollectTask,"Sensor_collect",1024,NULL,tskIDLE_PRIORITY + 13, NULL);
     xTaskCreate(Chass_NavigationTask,"Navigation",1024,NULL,tskIDLE_PRIORITY + 9, NULL);
-    xTaskCreate(vCanTxTask, "CanTx", 256, NULL, tskIDLE_PRIORITY + 12, NULL);
+    xTaskCreate(vCanTxTask, "CanTx", 512, NULL, tskIDLE_PRIORITY + 12, NULL);
     xTaskCreate(vArmSensorCollect, "ArmControl", 1024, NULL, tskIDLE_PRIORITY + 11, NULL);
 }
 
@@ -31,14 +31,14 @@ void Sensor_CollectTask(void* parameters)
 {
     HWT101_Receive_IT_Start();
     Chass_BaseInit();
-    
+    ArmInit();
     for (;;)
     {
         Chass_SensorQuery();
         ARMMotorAngleReq();
         float yaw = -get_yaw_float()/180*PI;
         Robot_OdometryUpdate(&g_robot_pos,Chass_LeftPulse(),-Chass_RightPulse(),yaw);
-        vTaskDelay(pdMS_TO_TICKS(5));
+        vTaskDelay(pdMS_TO_TICKS(6));
         /* code */
     }
 }
@@ -72,9 +72,10 @@ void vCanTxTask(void *pvParameters)
 
 void vArmSensorCollect(void*pvparmeters)
 {
-    ArmInit();
+
     for (;;)
     {
+        
         ArmHandle();
         vTaskDelay(pdMS_TO_TICKS(20));
     }

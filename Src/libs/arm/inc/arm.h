@@ -17,4 +17,5 @@ void ArmInit(void);
 int ArmReq(float x,float y,float z,float pitch,ArmStrategy_t S);
 void ArmHandle(void);
 int GetArmState(void);
+uint8_t IsArmFree(void);
 #endif

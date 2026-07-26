@@ -37,7 +37,7 @@ void MX_CAN2_Init(void)
   hcan2.Init.TimeSeg1 = CAN_BS1_10TQ; // 不变
   hcan2.Init.TimeSeg2 = CAN_BS2_3TQ;  // 不变
   hcan2.Init.TimeTriggeredMode = DISABLE;
-  hcan2.Init.AutoBusOff = DISABLE;    // 注意：CAN1 是 ENABLE，CAN2 是 DISABLE，确认是否故意
+  hcan2.Init.AutoBusOff = ENABLE;    // 注意：CAN1 是 ENABLE，CAN2 是 DISABLE，确认是否故意
   hcan2.Init.AutoWakeUp = DISABLE;
   hcan2.Init.AutoRetransmission = DISABLE;
   hcan2.Init.ReceiveFifoLocked = DISABLE;

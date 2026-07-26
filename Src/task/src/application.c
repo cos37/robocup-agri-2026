@@ -4,7 +4,7 @@
 #include "chass.h"
 #include "tim.h"
 #include "arm.h"
-
+#include <stdio.h>
 // 类型定义放在最前面
 enum AppState {
     APPSTATE_IDLE = 0,
@@ -21,7 +21,7 @@ struct Position {
 
 void GrabOpen(void)
 {
-    set_servo_angle(70);
+    set_servo_angle(30);
 }
 
 void GrabClose(void)
@@ -39,26 +39,29 @@ void GrabALeftRight(struct Position p,int l_r)
 
     float aim_x = p.x - g_robot_pos.x;
     float aim_y = p.y + FRUIT_OFFENCE*l_r - g_robot_pos.y;
-    float aim_z = -0.2;
+    float aim_z = -0.16f;
 
+    printf("x = %.3f , y = %.3f , z = %.3f",aim_x,aim_y,aim_z);
     ArmReq(aim_x,aim_y,0.0f,0,2);
     GrabOpen();
     while (!IsArmFree()){
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        vTaskDelay(pdMS_TO_TICKS(5000));
     }
     ArmReq(aim_x,aim_y,aim_z,0.0f,2);
-    GrabClose();
+    printf("aimz = %.3f",aim_z);
     while (!IsArmFree()){
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        vTaskDelay(pdMS_TO_TICKS(5000));
     }
+    GrabClose();
+    vTaskDelay(pdMS_TO_TICKS(500));
     ArmReq(aim_x,aim_y,0.0f,0.0f,2);
     while (!IsArmFree()){
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        vTaskDelay(pdMS_TO_TICKS(5000));
     }
     GrabOpen();
     ArmReq(0.25f,0.0f,0.0f,0.0f,2);
     while (!IsArmFree()){
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        vTaskDelay(pdMS_TO_TICKS(5000));
     }
 }
 

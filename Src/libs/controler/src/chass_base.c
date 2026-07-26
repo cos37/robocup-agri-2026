@@ -27,8 +27,8 @@ void Chass_SensorQuery(void)
 {
     Emm42_Motor_QueryPosition(&motor_left1);
     Emm42_Motor_QueryPosition(&motor_right1);
-    Emm42_Motor_QueryPosition(&motor_left2);
-    Emm42_Motor_QueryPosition(&motor_right2);
+    // Emm42_Motor_QueryPosition(&motor_left2);
+    // Emm42_Motor_QueryPosition(&motor_right2);
 
     // Emm42_Motor_QuerySpeed(&motor_left1);
     // Emm42_Motor_QuerySpeed(&motor_right1);

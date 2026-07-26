@@ -603,7 +603,7 @@ void ArmMovingFunc(void)
     static float k_angle[4];                 // 斜率（弧度/毫秒）
     static uint32_t start_tick_ms = 0;       // 段开始时刻
     static uint8_t complete_flag[4] = {0};   // 各关节是否到达终点
-    static float gap_rad = 1.0f; // 终点判断阈值
+    static float gap_rad = 0.5f; // 终点判断阈值
 
     // ---------- ① 首次进入或上一段完成，尝试加载新段 ----------
     if (first) {
