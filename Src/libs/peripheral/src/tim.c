@@ -2,10 +2,11 @@
 #include "stm32f4xx_hal_tim.h"
 #include <stdint.h>
 #include "stm32f407xx.h"
-#include "lvgl.h"
 
 TIM_HandleTypeDef htim6;
 TIM_HandleTypeDef htim3;
+TIM_HandleTypeDef htim2;
+
 /* 覆盖 HAL 的弱函数，让 HAL 用 TIM6 而不是 SysTick */
 HAL_StatusTypeDef HAL_InitTick(uint32_t TickPriority)
 {
@@ -57,6 +58,44 @@ HAL_StatusTypeDef HAL_TIM3_Init(void)
 
 }
 
+/**
+ * @brief 微秒级时钟初始化,使用定时器2
+ * 
+ * @return HAL_StatusTypeDef 
+ */
+HAL_StatusTypeDef UsTickInit(void)
+{
+    // 1. 使能 TIM2 时钟
+    __HAL_RCC_TIM2_CLK_ENABLE();
+
+    // 2. 配置 TIM2 句柄
+    htim2.Instance = TIM2;
+    htim2.Init.Prescaler = 83;                 // 84MHz / (83+1) = 1MHz，每计数一次 = 1us
+    htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
+    htim2.Init.Period = 0xFFFFFFFF;            // 32位定时器最大值，避免溢出频繁
+    htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1; // 时钟不分频
+    htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
+
+    // 3. 调用 HAL 初始化函数
+    HAL_StatusTypeDef status = HAL_TIM_Base_Init(&htim2);
+    if (status != HAL_OK) {
+        return status;
+    }
+
+    // 4. 启动定时器（开始计数）
+    status = HAL_TIM_Base_Start(&htim2);
+    return status;
+}
+
+/**
+ * @brief 返回微秒级tick
+ * 
+ * @return uint32_t 
+ */
+uint32_t UsGetTick(void)
+{
+    return TIM2->CNT;
+}
 
 void set_servo_angle(uint8_t angle) {
     uint16_t ccr = 50 + (uint16_t)((float)angle / 180.0f * 200.0f);
@@ -75,6 +114,5 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance == TIM6) {
         HAL_IncTick();
-        lv_tick_inc(1); // 通知 LVGL 增加 1ms
     }
 }

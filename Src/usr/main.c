@@ -85,6 +85,7 @@ int main(void) {
     MX_CAN2_Init();
     HAL_TIM3_Init();
     Sys_CAN_Filter_Config();
+    UsTickInit();
     IMU_Init();
     // Peripheral_Task_Create();     // 创建外设任务
     // DisplayDebugTaskCreate();     // 创建显示调试任务

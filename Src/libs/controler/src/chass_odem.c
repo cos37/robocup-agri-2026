@@ -2,7 +2,7 @@
 #include "emm42_motor.h"
 #include "chass_private.h"
 #include <math.h>
-
+#include "tim.h"
 
 
 
@@ -12,7 +12,7 @@ static float pulse_to_meter =0;
 void Robot_OdometryUpdate(Ext_Robot_Pos_t *pos, int32_t pulse_l, int32_t pulse_r, 
                              float raw_gyro_z)
 {
-    uint32_t current_tick = HAL_GetTick();
+    uint32_t current_tick = UsGetTick();
     
     // 1. 首次进入初始化
     if (!pos->is_initialized) {
@@ -26,7 +26,7 @@ void Robot_OdometryUpdate(Ext_Robot_Pos_t *pos, int32_t pulse_l, int32_t pulse_r
         return;
     }
 
-    float dt =(current_tick-pos->last_tick)/1000.f;
+    float dt =(current_tick-pos->last_tick)/1000000.f;
     if(dt<=0) return; //保护检测
 
     //估计odom坐标
