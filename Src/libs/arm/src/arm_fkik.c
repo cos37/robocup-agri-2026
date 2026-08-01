@@ -372,6 +372,7 @@ void ArmIdleFunc(void);
 void ArmPlanningFunc(void);
 void ArmDetectFunc(void);
 void ArmMovingFunc(void);
+void MovingNoInterpolation(void);
 
 int GetArmState(void)
 {
@@ -416,7 +417,7 @@ void ArmHandle(void)
         ArmDetectFunc();
         break;
     case ARM_STATE_MOVING:
-        ArmMovingFunc();
+        MovingNoInterpolation();
         break;
     default:
         break;
@@ -752,3 +753,65 @@ uint8_t IsArmFree(void)
 //     }
 // }
 
+void MovingNoInterpolation(void)
+{
+    static bool first = true;                 // 是否需要加载新段
+    static float seg_aim[4];                 // 当前段终点（弧度）
+    static uint8_t complete_flag[4] = {0};   // 各关节是否到达终点
+    static float gap_rad = 0.02f; // 终点判断阈值
+    static uint32_t last_tick = 0;
+
+    if (first) {
+        // 从队列中弹出一个目标点
+        QueueNode_t target_node;
+        if (!Queue_Pop(&arm_path_queue, &target_node)) {
+            // 队列空  所有路径点已执行完毕  回到空闲
+            first = true;                 // 复位（方便下次调用）
+            arm_state = ARM_STATE_IDLE;
+            // printf("Path queue empty, back to IDLE.\n");
+            return;
+        }
+
+        // 加载新段：起点 = 当前实际关节角（消除累积误差）
+        for (uint8_t i = 0; i < 4; i++) {
+
+            seg_aim[i]   = target_node.joint_angle[i];
+        }
+
+        // // 复位完成标志
+        memset(complete_flag, 0, sizeof(complete_flag));
+        first = false;   // 进入执行阶段
+        for (uint8_t i = 0; i < 4; i++)
+        {
+            j_group[i]->write_angle(seg_aim[i]);
+        }
+        
+        last_tick = GetTick_ms();
+        return; 
+    }
+
+    if(GetTick_ms()-last_tick >= 1000)
+    {
+        for (uint8_t i = 0; i < 4; i++)
+        {
+            j_group[i]->write_angle(seg_aim[i]);
+        }
+        last_tick = GetTick_ms();
+    }
+    
+    for (uint8_t i = 0; i < 4; i++) {
+        // 读取当前实际角度（用于判断是否到达）
+        float cur = j_group[i]->read_angle();
+
+        // 如果已接近终点（误差 < 3*步长），直接钳位到终点
+        if (fabs(cur - seg_aim[i]) <= 3 * gap_rad) {
+            
+            complete_flag[i] = 1;
+        }         
+    }
+
+    if (complete_flag[0] && complete_flag[1] && complete_flag[2] && complete_flag[3]) {
+        first = true;   // 标记需要加载下一段
+    }
+
+}
