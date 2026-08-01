@@ -11,7 +11,7 @@
 #define configTICK_RATE_HZ                      1000       // 1ms Tick
 #define configMAX_PRIORITIES                    32
 #define configMINIMAL_STACK_SIZE                128        // 单位是 Word（512 Bytes）
-#define configTOTAL_HEAP_SIZE                   (32 * 1024)   // 根据实际 RAM 调整
+#define configTOTAL_HEAP_SIZE                   (40 * 1024)   // 根据实际 RAM 调整
 #define configMAX_TASK_NAME_LEN                 16
 #define configUSE_TRACE_FACILITY                0
 #define configUSE_16_BIT_TICKS                  0

@@ -11,6 +11,7 @@
 #include "arm.h"
 #include "arm_port.h"
 #include "tim.h"
+#include "k230.h"
 
 extern Shell shell;
 
@@ -208,6 +209,30 @@ int K230SendCmd(int argc,char*argv[])
     return 0;
 }
 
+/**
+ * @brief 从机械臂队列里读一个数据
+ * 
+ */
+
+int ReadObjFromArmQueue(int argc,char*argv[])
+{
+    struct ObjPositionMessage_t msg;
+    if(xQueueReceive(arm_target_queue,&msg,pdMS_TO_TICKS(100))==pdTRUE)
+    {
+        if(msg.type==1)
+        {
+            printf("xyz: %.2f,%.2f,%.2f \r\n",msg.fposition[0],msg.fposition[1],msg.fposition[2]);
+        }else if(msg.type==2)
+        {
+            printf("pixel: %d,%d \r\n",msg.pixel[0],msg.pixel[1]);
+        }
+    }else
+    {
+        printf("no data from arm queue \r\n");
+    }
+    return 0;
+}
+
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
                  pos, GetCurrentPos, "Show current position");
 
@@ -278,3 +303,12 @@ SHELL_EXPORT_CMD(
     K230SendCmd,                                             // 对应的 C 函数
     "send command to k230"                                   // 帮助描述
 );
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),  // 类型选 MAIN
+    arm_queue,                                                           // 终端敲的命令名
+    ReadObjFromArmQueue,                                             // 对应的 C 函数
+    "read obj from arm queue"                                   // 帮助描述
+);
+
+ 

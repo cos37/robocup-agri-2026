@@ -1,7 +1,7 @@
 #ifndef _MYQUEUE_PACK_H_
 #define _MYQUEUE_PACK_H_
 
-#include "FreeRTOS.h"`
+#include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
 
@@ -13,15 +13,15 @@ struct ObjPositionMessage_t
 {
     uint8_t type; //1是float的三维数据,2是uint16_t的二维数据
 
-    union ObjPosition
+    union
     {
         float fposition[3];
 
-        uint16_t pixel[2];
+        int16_t pixel[2];
 
     };
     
-}
+};
 
 /**
  * @brief 用于描述OBJ信息的消息包,包含名字和成熟或是损坏的标签

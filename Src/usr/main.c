@@ -11,6 +11,7 @@
 #include "contor_task.h"
 #include "myshell.h"
 #include "application.h"
+#include "k230.h"
 
 void Error_Handler(void)
 {
@@ -89,9 +90,11 @@ int main(void) {
     IMU_Init();
     // Peripheral_Task_Create();     // 创建外设任务
     // DisplayDebugTaskCreate();     // 创建显示调试任务
-    xTaskCreate(vShellTask, "Shell", 512, NULL, 2, NULL);
+    xTaskCreate(vShellTask, "Shell", 512, NULL, 5, NULL);
     Create_ControrTask();
     CreateApplicationTask();
+    K230CreateLSTask(5, 1024);
+    K230CreateSendTask(5, 512); //提高优先级，以免拿不到CPU
     vTaskStartScheduler();      // 启动 FreeRTOS 调度器
   
     // 如果调度器启动成功，代码不会执行到这里

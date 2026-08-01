@@ -27,7 +27,7 @@ struct K230Message_t
     {
         struct ObjPositionMessage_t position;
         struct ObjMessage_t name_state;
-    };
+    }k230pack;
     
 };
 
