@@ -190,6 +190,24 @@ int MyServe(int argc,char*argv[])
     return 0;
 }
 
+int K230SendCmd(int argc,char*argv[])
+{
+    if(argc<2)
+    {
+        printf("Usage: k230 <cmd> \r\n");
+        return -1;
+    }
+    uint8_t cmd = (uint8_t)atoi(argv[1]);
+    if(cmd<1 || cmd>3)
+    {
+        printf("cmd must be 1~3 \r\n");
+        return -1;
+    }
+    enum K230SendCmd_e c = (enum K230SendCmd_e)cmd;
+    xQueueSend(k230_cmd_tx_queue,&c,pdMS_TO_TICKS(1));
+    return 0;
+}
+
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
                  pos, GetCurrentPos, "Show current position");
 
@@ -253,4 +271,10 @@ SHELL_EXPORT_CMD(
     serve,                                                           // 终端敲的命令名
     MyServe,                                             // 对应的 C 函数
     "set serve angle"                                   // 帮助描述
+);
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),  // 类型选 MAIN
+    k230,                                                           // 终端敲的命令名
+    K230SendCmd,                                             // 对应的 C 函数
+    "send command to k230"                                   // 帮助描述
 );
