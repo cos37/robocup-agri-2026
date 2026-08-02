@@ -12,6 +12,7 @@
 #include "myshell.h"
 #include "application.h"
 #include "k230.h"
+#include "voice.h"
 
 void Error_Handler(void)
 {
@@ -81,6 +82,7 @@ int main(void) {
     MX_USART1_UART_Init();
     MX_USART2_UART_Init();
     MX_UART4_Init();
+    MX_UART5_Init();             // PC12 -> JQ8x00 RX, 9600 bps
     MX_USART6_UART_Init();
     MX_CAN1_Init();
     MX_CAN2_Init();
@@ -88,6 +90,7 @@ int main(void) {
     Sys_CAN_Filter_Config();
     UsTickInit();
     IMU_Init();
+    Voice_StartTask(5, 256);     // asynchronous JQ8x00 playback service
     // Peripheral_Task_Create();     // 创建外设任务
     // DisplayDebugTaskCreate();     // 创建显示调试任务
     xTaskCreate(vShellTask, "Shell", 512, NULL, 5, NULL);

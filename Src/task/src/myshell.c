@@ -12,6 +12,7 @@
 #include "arm_port.h"
 #include "tim.h"
 #include "k230.h"
+#include "voice.h"
 
 extern Shell shell;
 
@@ -21,6 +22,68 @@ void vShellTask(void *pvParameters) {
         shellTask(&shell);
         vTaskDelay(pdMS_TO_TICKS(5));  // 每 ms 轮询一次
     }
+}
+
+int VoicePlayCmd(int argc, char *argv[])
+{
+    if (argc < 2) {
+        printf("Usage: voice <1-20|99>\r\n");
+        return -1;
+    }
+
+    int id = atoi(argv[1]);
+
+    if (!((id >= 1 && id <= 20) || id == 99)) {
+        printf("invalid voice id\r\n");
+        return -1;
+    }
+
+    if (!Voice_Play((VoiceClip)id)) {
+        printf("voice queue full\r\n");
+        return -1;
+    }
+
+    printf("play voice %d\r\n", id);
+    return 0;
+}
+
+int VoiceFruitCmd(int argc, char *argv[])
+{
+    if (argc < 3) {
+        printf("Usage: fruit <11-20> <quantity 1-10>\r\n");
+        return -1;
+    }
+
+    int fruit = atoi(argv[1]);
+    int quantity = atoi(argv[2]);
+
+    if (fruit < 11 || fruit > 20 ||
+        quantity < 1 || quantity > 10) {
+        printf("invalid fruit or quantity\r\n");
+        return -1;
+    }
+
+    if (!Voice_PlayFruit((VoiceClip)fruit, (uint8_t)quantity)) {
+        printf("voice queue full\r\n");
+        return -1;
+    }
+
+    printf("play fruit %d, quantity %d\r\n", fruit, quantity);
+    return 0;
+}
+
+int VoiceStopCmd(int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+
+    if (!Voice_Stop()) {
+        printf("voice queue full\r\n");
+        return -1;
+    }
+
+    printf("voice stop\r\n");
+    return 0;
 }
 
 int GetCurrentPos(int argc, char *argv[])
@@ -310,5 +373,29 @@ SHELL_EXPORT_CMD(
     ReadObjFromArmQueue,                                             // 对应的 C 函数
     "read obj from arm queue"                                   // 帮助描述
 );
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    voice,
+    VoicePlayCmd,
+    "play voice: voice <1-20|99>"
+);
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    fruit,
+    VoiceFruitCmd,
+    "play fruit and quantity: fruit <11-20> <1-10>"
+);
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    voice_stop,
+    VoiceStopCmd,
+    "stop voice"
+);
+
+
+
 
  
