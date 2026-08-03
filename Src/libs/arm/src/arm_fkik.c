@@ -599,7 +599,11 @@ void ArmHandle(void)
         ArmValidateFunc();
         break;
     case ARM_STATE_MOVING:
-        MovingNoInterpolation();
+        if (path_strategy == STRATEGY_SMOOTH) {
+            ArmMovingFunc();
+        } else {
+            MovingNoInterpolation();
+        }
         break;
     case ARM_STATE_ERROR:
         break;   // 停在错误状态，等待 ArmClearError()
@@ -609,96 +613,105 @@ void ArmHandle(void)
 }
 
 /**
- * @brief 直线插补器
+ * @brief 直线插补器 — 在起止点之间等距插入 N 个中间点
  *
+ * 改进点：
+ *   1. 使用浮点比例 t = i/N，消除整数除法精度损失
+ *   2. 循环 i=1..N，包含终点 (i=N 时 t=1.0)
+ *   3. 步长从 5cm → 1cm，路径更平滑
+ *   4. 上限 20 点防止队列溢出
  */
-
 void DirectPlaner(void)
 {
-    static float min_step_len = 0.05f;
+    const float step_len = 0.01f;   // 每段约 1cm
+    const uint8_t max_steps = 20;   // 最多 20 段 (20cm)
 
-    float dx_ = target_point.x - start_point.x;
-    float dy_ = target_point.y - start_point.y;
-    float dz_ = target_point.z - start_point.z;
-    float dpitch = target_point.pitch - start_point.pitch;
-    float l = sqrtf(dx_*dx_ + dy_*dy_ + dz_*dz_);
+    float dx = target_point.x - start_point.x;
+    float dy = target_point.y - start_point.y;
+    float dz = target_point.z - start_point.z;
+    float dp = target_point.pitch - start_point.pitch;
+    float dist = sqrtf(dx*dx + dy*dy + dz*dz);
 
-    uint8_t step = (uint8_t)(l / min_step_len);
+    uint8_t n = (uint8_t)(dist / step_len);
+    if (n < 1) n = 1;
+    if (n > max_steps) n = max_steps;
+
     QueueNode_t node;
-    float joint_node[4] = {0};
-    ArmPoint_t p;
+    float jnt[4];
 
-    if (step == 0) {
-        if (ArmIK(target_point.x, target_point.y, target_point.z,
-                  target_point.pitch,
-                  &joint_node[0], &joint_node[1], &joint_node[2], &joint_node[3]) != 0) {
+    for (uint8_t i = 1; i <= n; i++) {
+        float t = (float)i / (float)n;   // 浮点比例, i=n 时 t=1.0 即终点
+        ArmPoint_t p;
+        p.x     = start_point.x     + dx * t;
+        p.y     = start_point.y     + dy * t;
+        p.z     = start_point.z     + dz * t;
+        p.pitch = start_point.pitch + dp * t;
+
+        if (ArmIK(p.x, p.y, p.z, p.pitch,
+                  &jnt[0], &jnt[1], &jnt[2], &jnt[3]) != 0) {
             arm_error = ARM_ERR_IK_FAILED;
             return;
         }
-        memcpy(&node.cart_pos, &target_point, sizeof(ArmPoint_t));
-        memcpy(&node.joint_angle, joint_node, sizeof(node.joint_angle));
+        memcpy(&node.cart_pos, &p, sizeof(p));
+        memcpy(&node.joint_angle, jnt, sizeof(jnt));
         Queue_Push(&arm_path_queue, &node);
-    } else {
-        uint8_t cur_step = 1;
-        uint8_t sum_step = step;
-        while (cur_step != sum_step) {
-            p.x = start_point.x + dx_ * cur_step / sum_step;
-            p.y = start_point.y + dy_ * cur_step / sum_step;
-            p.z = start_point.z + dz_ * cur_step / sum_step;
-            p.pitch = start_point.pitch + dpitch * cur_step / sum_step;
-            cur_step++;
-            if (ArmIK(p.x, p.y, p.z, p.pitch,
-                      &joint_node[0], &joint_node[1], &joint_node[2], &joint_node[3]) != 0) {
-                arm_error = ARM_ERR_IK_FAILED;
-                return;
-            }
-            memcpy(&node.cart_pos, &p, sizeof(p));
-            memcpy(&node.joint_angle, joint_node, sizeof(node.joint_angle));
-            Queue_Push(&arm_path_queue, &node);
-        }
     }
 }
 
 /**
- * @brief 三点式规划
- * 
+ * @brief 三点式规划 — 抬升→平移→下降（或平移→下降，取决于当前高度）
+ *
+ * 中间过渡点做 pitch 的线性插值，避免姿态突变。
+ * 抬升高度 = max(start.z, target.z) + safe_z，确保不撞障碍物。
  */
 void ThreePoint(void)
 {
+    const float safe_z = 0.1f;      // 安全高度 (m)
+
     float joint_node[4] = {0};
     QueueNode_t node = {0};
     int ik_ok = 0;
 
-    if (start_point.z < -0.05f) {
-        // 先升高
-        ik_ok = ArmIK(start_point.x, start_point.y, 0.1f, start_point.pitch,
+    // 过渡高度：取起止点中较高者 + 安全余量
+    float lift_z = (start_point.z > target_point.z ? start_point.z : target_point.z) + safe_z;
+
+    if (start_point.z < lift_z - 0.01f) {
+        // ===== 三阶段：升 → 平移 → 降 =====
+
+        // 阶段1：抬升（保持 start pitch）
+        ik_ok = ArmIK(start_point.x, start_point.y, lift_z, start_point.pitch,
                       &joint_node[0], &joint_node[1], &joint_node[2], &joint_node[3]);
         if (ik_ok != 0) { arm_error = ARM_ERR_IK_FAILED; return; }
         memcpy(&node.joint_angle, joint_node, sizeof(node.joint_angle));
-        memcpy(&node.cart_pos, &start_point, sizeof(start_point));
-        node.cart_pos.z = 0.1f;
+        node.cart_pos.x = start_point.x;
+        node.cart_pos.y = start_point.y;
+        node.cart_pos.z = lift_z;
+        node.cart_pos.pitch = start_point.pitch;
         Queue_Push(&arm_path_queue, &node);
 
-        // 平移
-        ik_ok = ArmIK(target_point.x, target_point.y, 0.1f, start_point.pitch,
+        // 阶段2：平移（pitch 线性过渡到目标的一半）
+        float mid_pitch = start_point.pitch + (target_point.pitch - start_point.pitch) * 0.5f;
+        ik_ok = ArmIK(target_point.x, target_point.y, lift_z, mid_pitch,
                       &joint_node[0], &joint_node[1], &joint_node[2], &joint_node[3]);
         if (ik_ok != 0) { arm_error = ARM_ERR_IK_FAILED; return; }
         node.cart_pos.x = target_point.x;
         node.cart_pos.y = target_point.y;
-        node.cart_pos.z = 0.1f;
-        node.cart_pos.pitch = start_point.pitch;
+        node.cart_pos.z = lift_z;
+        node.cart_pos.pitch = mid_pitch;
         memcpy(&node.joint_angle, joint_node, sizeof(node.joint_angle));
         Queue_Push(&arm_path_queue, &node);
 
-        // 下降到位
+        // 阶段3：下降（到位）
         ik_ok = ArmIK(target_point.x, target_point.y, target_point.z, target_point.pitch,
                       &joint_node[0], &joint_node[1], &joint_node[2], &joint_node[3]);
         if (ik_ok != 0) { arm_error = ARM_ERR_IK_FAILED; return; }
         memcpy(&node.joint_angle, joint_node, sizeof(node.joint_angle));
         memcpy(&node.cart_pos, &target_point, sizeof(target_point));
         Queue_Push(&arm_path_queue, &node);
+
     } else {
-        // 平移
+        // ===== 两阶段：平移 → 下降（已经在安全高度以上）=====
+
         ik_ok = ArmIK(target_point.x, target_point.y, start_point.z, start_point.pitch,
                       &joint_node[0], &joint_node[1], &joint_node[2], &joint_node[3]);
         if (ik_ok != 0) { arm_error = ARM_ERR_IK_FAILED; return; }
@@ -807,80 +820,79 @@ void ArmValidateFunc(void)
 
 
 /**
- * @brief T型插值执行器（支持多段队列）
+ * @brief T型插值执行器 — 按最大关节速率同步插值
+ *
+ * 速率模型：
+ *   - 每段的运动时间由转角最大的关节决定: T = max(|Δθ_i|) / V_MAX
+ *   - 所有关节同步完成，保证末端走直线（笛卡尔规划时）
+ *   - V_MAX = 1.0 rad/s（可调）
  */
 void ArmMovingFunc(void)
 {
     static bool first = true;
     static float seg_start[4];
     static float seg_aim[4];
-    static float k_angle[4];
-    static uint32_t start_tick_ms = 0;
-    static uint8_t complete_flag[4] = {0};
-    static float gap_rad = 0.02f;   // 终点判断阈值 (~1.15°)
+    static float seg_time;             // 本段规划时间 (秒)
+    static uint32_t seg_start_tick;    // 本段起始时刻
+    static uint8_t complete_flag[4];
+    static const float gap_rad = 0.02f;
+    static const float V_MAX = 1.0f;   // 最大关节角速度 rad/s
+    static const float T_MIN = 0.1f;   // 最短段时长 (秒)
 
-    // ---------- ① 首次进入或上一段完成，尝试加载新段 ----------
     if (first) {
-        // 从队列中弹出一个目标点
         QueueNode_t target_node;
         if (!Queue_Pop(&arm_path_queue, &target_node)) {
-            // 队列空  所有路径点已执行完毕  回到空闲
-            first = true;                 // 复位（方便下次调用）
+            first = true;
             arm_state = ARM_STATE_IDLE;
-            // printf("Path queue empty, back to IDLE.\n");
             return;
         }
 
-        // 加载新段：起点 = 当前实际关节角（消除累积误差）
+        // 计算各关节转角差，取最大者决定段时长
+        float max_delta = 0.0f;
         for (uint8_t i = 0; i < 4; i++) {
             seg_start[i] = j_group[i]->read_angle();
             seg_aim[i]   = target_node.joint_angle[i];
-            // 计算插补斜率（弧度/毫秒）
-            k_angle[i] = (seg_aim[i] - seg_start[i]);
+            float d = fabsf(seg_aim[i] - seg_start[i]);
+            if (d > max_delta) max_delta = d;
         }
 
-        // 复位完成标志
-        memset(complete_flag, 0, sizeof(complete_flag));
-        start_tick_ms = GetTick_ms();
-        first = false;   // 进入执行阶段
+        seg_time = max_delta / V_MAX;
+        if (seg_time < T_MIN) seg_time = T_MIN;
 
-        // printf("New segment: start=[%.3f,%.3f,%.3f,%.3f] -> aim=[%.3f,%.3f,%.3f,%.3f]\n",
-        //        seg_start[0], seg_start[1], seg_start[2], seg_start[3],
-        //        seg_aim[0],   seg_aim[1],   seg_aim[2],   seg_aim[3]);
-        // printf("position x = %.3f,y = %.3f ,z = %.3f",)
-        return; 
+        memset(complete_flag, 0, sizeof(complete_flag));
+        seg_start_tick = GetTick_ms();
+        first = false;
+        return;
     }
 
-    // ---------- ② 正常插补周期（逐次逼近终点） ----------
-    float dt = (GetTick_ms() - start_tick_ms) / 1000.0f;
+    // ---- 超时检测 ----
+    if (GetTick_ms() - seg_start_tick > (uint32_t)(seg_time * 1000.0f + 2000.0f)) {
+        arm_error = ARM_ERR_TIMEOUT;
+        arm_state = ARM_STATE_ERROR;
+        first = true;
+        printf("[ARM] smooth move timeout\r\n");
+        return;
+    }
 
-    // printf("dt = %f",dt);
+    float dt = (GetTick_ms() - seg_start_tick) / 1000.0f;
+    float t = dt / seg_time;   // 0..1 的进展比例
+    if (t > 1.0f) t = 1.0f;
 
     float next_angle[4];
     for (uint8_t i = 0; i < 4; i++) {
-        // 读取当前实际角度（用于判断是否到达）
         float cur = j_group[i]->read_angle();
 
-        // 如果已接近终点（误差 < 3*步长），直接钳位到终点
-        if (fabs(cur - seg_aim[i]) <= 3 * gap_rad) {
+        if (fabsf(cur - seg_aim[i]) <= 3.0f * gap_rad) {
             next_angle[i] = seg_aim[i];
             complete_flag[i] = 1;
         } else {
-            // 线性插值
-            next_angle[i] = seg_start[i] + k_angle[i] * dt; 
-            // next_angle[i] = seg_aim[i];
+            next_angle[i] = seg_start[i] + (seg_aim[i] - seg_start[i]) * t;
         }
-        // 执行
-        // printf("angle [%d] = %.3f \r\n",i,next_angle[i]);
         j_group[i]->write_angle(next_angle[i]);
     }
 
-    // ---------- ③ 检查当前段是否完成 ----------
     if (complete_flag[0] && complete_flag[1] && complete_flag[2] && complete_flag[3]) {
-        first = true;   // 标记需要加载下一段
-        // 注意：不立即清空complete_flag，下个循环first分支会重置
-        // printf("Segment reached.\n");
-        // 若队列非空，下个周期会立即加载新段；若空则回到IDLE
+        first = true;
     }
 }
 
@@ -889,8 +901,7 @@ void MovingNoInterpolation(void)
     static bool first = true;
     static float seg_aim[4];
     static uint8_t complete_flag[4] = {0};
-    static float gap_rad = 0.02f;
-    static uint32_t last_tick = 0;
+    static float gap_rad = 0.03f;
     static uint32_t segment_start_tick = 0;   // 当前段开始时刻，用于超时检测
 
     if (first) {
@@ -908,8 +919,7 @@ void MovingNoInterpolation(void)
         memset(complete_flag, 0, sizeof(complete_flag));
         PortSetJointAngle(seg_aim[0], seg_aim[1], seg_aim[2], seg_aim[3]);
 
-        last_tick = GetTick_ms();
-        segment_start_tick = last_tick;
+        segment_start_tick = GetTick_ms();
         first = false;
         return;
     }
@@ -918,21 +928,23 @@ void MovingNoInterpolation(void)
     if (GetTick_ms() - segment_start_tick > ARM_MOVE_TIMEOUT_MS) {
         arm_error = ARM_ERR_TIMEOUT;
         arm_state = ARM_STATE_ERROR;
-        first = true;   // 复位，方便下次使用
+        first = true;
         printf("[ARM] move timeout\r\n");
+        printf("  J1: cur=%.3f aim=%.3f ok=%d\r\n",
+               j_group[0]->read_angle(), seg_aim[0], complete_flag[0]);
+        printf("  J2: cur=%.3f aim=%.3f ok=%d\r\n",
+               j_group[1]->read_angle(), seg_aim[1], complete_flag[1]);
+        printf("  J3: cur=%.3f aim=%.3f ok=%d\r\n",
+               j_group[2]->read_angle(), seg_aim[2], complete_flag[2]);
+        printf("  J4: cur=%.3f aim=%.3f ok=%d\r\n",
+               j_group[3]->read_angle(), seg_aim[3], complete_flag[3]);
         return;
-    }
-
-    // 每秒重发一次目标角度（防止通信丢包）
-    if (GetTick_ms() - last_tick >= 1000) {
-        PortSetJointAngle(seg_aim[0], seg_aim[1], seg_aim[2], seg_aim[3]);
-        last_tick = GetTick_ms();
     }
 
     // 检查各关节是否到达目标
     for (uint8_t i = 0; i < 4; i++) {
         float cur = j_group[i]->read_angle();
-        if (fabs(cur - seg_aim[i]) <= 3.0f * gap_rad) {
+        if (fabsf(cur - seg_aim[i]) <= 3.0f * gap_rad) {
             complete_flag[i] = 1;
         }
     }

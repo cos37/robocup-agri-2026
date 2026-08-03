@@ -223,6 +223,12 @@ int IKReq(int argc,char*argv[])
         return -1;
     }
 
+    // 如果上次出错卡住了，先清除
+    if (ArmGetError() != ARM_ERR_NONE) {
+        printf("[ARM] clearing error: %d\r\n", ArmGetError());
+        ArmClearError();
+    }
+
     float x = atof(argv[1]);
     float y = atof(argv[2]);
     float z = atof(argv[3]);
@@ -233,7 +239,7 @@ int IKReq(int argc,char*argv[])
         printf("Arm State is not IDLE,is %d \r\n",s);
         return -1;
     }
-    
+
     return 0;
 }
 

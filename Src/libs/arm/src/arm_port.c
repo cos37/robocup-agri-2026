@@ -32,10 +32,10 @@ motor_port_t* m4;
 void ArmWriteJointDir0(float j, motor_port_t* this) {
     Emm42_Motor_t* m = (Emm42_Motor_t*)this->usr_date;
     float rad = j;
-    uint8_t dir = (rad >= 0) ? 0 : 1;   // 根据实际驱动定义
-    uint32_t pulse = (uint32_t)(fabsf(rad) * RAD_PER_PULSE /_2_PI);
+    uint8_t dir = (rad >= 0) ? 0 : 1;
+    uint32_t pulse = (uint32_t)(fabsf(rad) * RAD_PER_PULSE / _2_PI);
     this->aim = j;
-    Emm42_Motor_ControlPosition(m, dir, 100, 100, pulse, 1);
+    Emm42_Motor_ControlPosition(m, dir, 500, 50, pulse, 1);
 }
 
 float ArmReadJoint0(motor_port_t* this)
@@ -52,7 +52,7 @@ void ArmWriteJointDir1(float j, motor_port_t* this) {
     uint8_t dir = (rad >= 0) ? 1 : 0;   // 反向
     uint32_t pulse = (uint32_t)(fabsf(rad) * RAD_PER_PULSE / _2_PI);
     this->aim = j;
-    Emm42_Motor_ControlPosition(m, dir, 100, 100, pulse, 1);
+    Emm42_Motor_ControlPosition(m, dir, 500, 50, pulse, 1);
 }
 
 
@@ -126,8 +126,8 @@ void ArmJointInit(void)
         joint_t init = {0};
         init.write_angle = J1Write;
         init.read_angle  = J1Read;
-        init.joint_min   = -PI / 2.0f;
-        init.joint_max   =  PI / 2.0f;
+        init.joint_min   = -PI ;
+        init.joint_max   =  PI ;
         init.id          = 0;
         j1 = NewJoint(&init);
     }
