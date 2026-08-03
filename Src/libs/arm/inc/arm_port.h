@@ -6,6 +6,7 @@
 typedef struct motor_port_t {
     void (*set_angle)(float j,struct motor_port_t* this);
     float (*get_angle)(struct motor_port_t* this);
+    
     float aim;
     float reduce;
     uint8_t id;
@@ -40,4 +41,5 @@ joint_t* GetJoint(uint8_t id);
 void ArmPortInit(void);
 void ARMMotorAngleReq(void);
 uint32_t GetTick_ms(void);
+void PortSetJointAngle(float j1_,float j2_,float j3_,float j4_);
 #endif

@@ -70,9 +70,9 @@ void ArmFKInit(void)
     SetDHParams(dummpy_j34, dh);
     dh = (ModefiedDHParam){0.23473f, 0, 0.0f, -M_PI_2}; // j4
     SetDHParams(j4, dh);
-    dh = (ModefiedDHParam){0.0755f, 0, 0, M_PI_2}; // dummpy_link1
+    dh = (ModefiedDHParam){0.03219f, 0, 0, M_PI_2}; // dummpy_link1
     SetDHParams(dummpy_link1, dh);
-    dh = (ModefiedDHParam){0.10163f, 0, 0, 0}; // e_grab
+    dh = (ModefiedDHParam){0.13822f, 0, 0, 0}; // e_grab
     SetDHParams(e_grab, dh);
 
     //获取对应关节句柄
@@ -133,9 +133,9 @@ int ArmIK(float x, float y, float z, float pitch,
     // ---------- 固定几何参数 ----------
     const float L1 = 0.15f;                // 大臂长度
     const float L2 = 0.239996f;            // 等效小臂长度（J3→J4轴心）
-    const float L_tool = 0.126605f;        // 工具长度（J4轴心→末端）
+    const float L_tool = 0.16076f;        // 工具长度（J4轴心→末端）
     const float offset_L = 0.209874f;      // L型拐角偏置角
-    const float offset_tool = 0.638936f;   // 工具安装偏置角
+    const float offset_tool = 0.228811066545057f;   // 工具安装偏置角
     const float PI = 3.1415926535f;
 
     if(sqrt(x*x+y*y+z*z)>0.42f)
@@ -185,9 +185,9 @@ void ArmFK(float j1, float j2, float j3, float j4,float* x,float* y,float* z,flo
     // ---------- 固定几何参数 ----------
     const float L1 = 0.15f;                // 大臂长度
     const float L2 = 0.239996f;            // 等效小臂长度（J3→J4轴心）
-    const float L_tool = 0.126605f;        // 工具长度（J4轴心→末端）
+    const float L_tool = 0.16076f;        // 工具长度（J4轴心→末端）
     const float offset_L = 0.209874f;      // L型拐角偏置角
-    const float offset_tool = 0.638936f;   // 工具安装偏置角
+    const float offset_tool = 0.228811066545057f;   // 工具安装偏置角
     const float PI = 3.1415926535f;
 
     //转换成关节角
@@ -781,10 +781,11 @@ void MovingNoInterpolation(void)
         // // 复位完成标志
         memset(complete_flag, 0, sizeof(complete_flag));
         first = false;   // 进入执行阶段
-        for (uint8_t i = 0; i < 4; i++)
-        {
-            j_group[i]->write_angle(seg_aim[i]);
-        }
+        // for (uint8_t i = 0; i < 4; i++)
+        // {
+        //     j_group[i]->write_angle(seg_aim[i]);
+        // }
+        PortSetJointAngle(seg_aim[0],seg_aim[1],seg_aim[2],seg_aim[3]);
         
         last_tick = GetTick_ms();
         return; 
@@ -792,10 +793,11 @@ void MovingNoInterpolation(void)
 
     if(GetTick_ms()-last_tick >= 1000)
     {
-        for (uint8_t i = 0; i < 4; i++)
-        {
-            j_group[i]->write_angle(seg_aim[i]);
-        }
+        // for (uint8_t i = 0; i < 4; i++)
+        // {
+        //     j_group[i]->write_angle(seg_aim[i]);
+        // }
+        PortSetJointAngle(seg_aim[0],seg_aim[1],seg_aim[2],seg_aim[3]);
         last_tick = GetTick_ms();
     }
     

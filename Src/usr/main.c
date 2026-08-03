@@ -13,6 +13,7 @@
 #include "application.h"
 #include "k230.h"
 #include "voice.h"
+#include "grabservice.h"
 
 void Error_Handler(void)
 {
@@ -96,6 +97,7 @@ int main(void) {
     xTaskCreate(vShellTask, "Shell", 512, NULL, 5, NULL);
     Create_ControrTask();
     CreateApplicationTask();
+    CreateGrabACTask(8, 512);
     K230CreateLSTask(5, 1024);
     K230CreateSendTask(5, 512); //提高优先级，以免拿不到CPU
     vTaskStartScheduler();      // 启动 FreeRTOS 调度器

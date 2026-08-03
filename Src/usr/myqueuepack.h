@@ -47,12 +47,28 @@ enum K230SendCmd_e
 #define OBJ_RIPE 0b10000000  //用一位描述是否成熟
 #define OBJ_GOOFF 0b01000000 //第二位描述水果是否损坏
 
+typedef enum K230SendCmd_e K230ReceveMessageType_e;  
 
+/**
+ * @brief K230数据包格式
+ * 
+ */
+struct K230Message_t
+{
+    K230ReceveMessageType_e type;
+
+    union k230pack
+    {
+        struct ObjPositionMessage_t position;
+        struct ObjMessage_t name_state;
+    }k230pack;
+    
+};
 
 extern QueueHandle_t k230_message_rx_queue;
 extern QueueHandle_t k230_cmd_tx_queue;
 extern QueueHandle_t arm_target_queue;
 extern QueueHandle_t language_queue;
-
+extern QueueHandle_t grab_ac_req; 
 #endif // !_MYQUEUE_PACK_H_
 

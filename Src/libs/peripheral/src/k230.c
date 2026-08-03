@@ -211,6 +211,7 @@ void K230ListenAndSendTask(void* parm)
         }
         
     }
+    vTaskDelay(pdMS_TO_TICKS(20)); //避免任务过度占用CPU
 }
 
 
@@ -235,7 +236,7 @@ void K230SendTask(void* parm)
             HAL_UART_Transmit(&K230_HUART,&buff[0],3,HAL_MAX_DELAY);
         }
     }
-
+    vTaskDelay(pdMS_TO_TICKS(20)); //避免任务过度占用CPU
 }
 
 void K230CreateLSTask(uint32_t uxPriority,uint32_t stack)

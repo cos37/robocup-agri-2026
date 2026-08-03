@@ -19,15 +19,7 @@ struct Position {
     float yaw;
 };
 
-void GrabOpen(void)
-{
-    set_servo_angle(30);
-}
 
-void GrabClose(void)
-{
-    set_servo_angle(115);
-}
 
 #define FRUIT_OFFENCE 0.38f
 

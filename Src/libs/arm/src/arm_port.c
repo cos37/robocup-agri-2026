@@ -244,3 +244,24 @@ void ARMMotorAngleReq(void)
     Emm42_Motor_QueryPosition(&a4);
 }
 
+/**
+ * @brief 设置机械臂四个关节的角度
+ * 
+ * @param j1_ 
+ * @param j2_ 
+ * @param j3_ 
+ * @param j4_ 
+ */
+void PortSetJointAngle(float j1_,float j2_,float j3_,float j4_)
+{
+    float angle3 = (j3_ - j2_/3)/m3->reduce;
+    m2->set_angle(j2_/m2->reduce,m2);
+    m3->set_angle(angle3,m3);
+    j1->write_angle(j1_);
+    j4->write_angle(j4_);
+
+    j1->aim = j1_;
+    j2->aim = j2_;
+    j3->aim = j3_;
+    j4->aim = j4_;
+}

@@ -296,6 +296,24 @@ int ReadObjFromArmQueue(int argc,char*argv[])
     return 0;
 }
 
+int SetGrabAim(int argc,char*argv[])
+{
+    if(argc<3)
+    {
+        printf("Usage: grab <x> <y> \r\n");
+        return -1;
+    }
+    float x = atof(argv[1]);
+    float y = atof(argv[2]);
+    float aim[2] = {x,y};
+    if(xQueueSend(grab_ac_req,&aim,pdMS_TO_TICKS(1))!=pdTRUE)
+    {
+        printf("grab ac queue full \r\n");
+        return -1;
+    }
+    return 0;
+}
+
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
                  pos, GetCurrentPos, "Show current position");
 
@@ -393,6 +411,13 @@ SHELL_EXPORT_CMD(
     voice_stop,
     VoiceStopCmd,
     "stop voice"
+);
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    grab,
+    SetGrabAim,
+    "set grab aim: grab <x> <y>"
 );
 
 

@@ -61,12 +61,13 @@ void vCanTxTask(void *pvParameters)
 {
     for (;;)
     {
-        // 每 1ms 检查一次两个通道
-        vTaskDelay(pdMS_TO_TICKS(1));
+        
 
         // 只要硬件有空位，就持续从队列取数据发送
         CAN_TxProcessQueue(&hcan1);
         CAN_TxProcessQueue(&hcan2);
+        // 每 1ms 检查一次两个通道
+        vTaskDelay(pdMS_TO_TICKS(1));
     }
 }
 
