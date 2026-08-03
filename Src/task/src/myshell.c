@@ -509,6 +509,22 @@ SHELL_EXPORT_CMD(
     "compare matrix FK vs geometric FK: fk_cmp <j1> <j2> <j3> <j4> (deg)"
 );
 
+int ArmApproach(int argc, char* argv[])
+{
+    float dist = 0.12f;
+    if (argc >= 2) dist = atof(argv[1]);
+
+    printf("approach %.3f m along tool Z...\r\n", dist);
+    return ArmMoveRel(0, 0, dist, STRATEGY_DIRECT);
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    approach,
+    ArmApproach,
+    "move forward along tool: approach [distance_m]"
+);
+
 
 
 

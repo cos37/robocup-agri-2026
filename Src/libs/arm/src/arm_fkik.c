@@ -672,10 +672,11 @@ void ThreePoint(void)
     QueueNode_t node = {0};
     int ik_ok = 0;
 
-    // 过渡高度：取起止点中较高者 + 安全余量
+    // 过渡高度：max(起点, 终点) + 安全余量
     float lift_z = (start_point.z > target_point.z ? start_point.z : target_point.z) + safe_z;
 
-    if (start_point.z < lift_z - 0.01f) {
+    // 起点或终点低于安全高度时走三段式，否则直接平移
+    if (start_point.z < safe_z || target_point.z < safe_z) {
         // ===== 三阶段：升 → 平移 → 降 =====
 
         // 阶段1：抬升（保持 start pitch）

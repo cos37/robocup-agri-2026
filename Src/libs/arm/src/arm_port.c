@@ -29,6 +29,7 @@ motor_port_t* m4;
 
 
 
+
 void ArmWriteJointDir0(float j, motor_port_t* this) {
     Emm42_Motor_t* m = (Emm42_Motor_t*)this->usr_date;
     float rad = j;
@@ -49,7 +50,7 @@ float ArmReadJoint0(motor_port_t* this)
 void ArmWriteJointDir1(float j, motor_port_t* this) {
     Emm42_Motor_t* m = (Emm42_Motor_t*)this->usr_date;
     float rad = j;
-    uint8_t dir = (rad >= 0) ? 1 : 0;   // 反向
+    uint8_t dir = (rad >= 0) ? 1 : 0;
     uint32_t pulse = (uint32_t)(fabsf(rad) * RAD_PER_PULSE / _2_PI);
     this->aim = j;
     Emm42_Motor_ControlPosition(m, dir, 500, 50, pulse, 1);
@@ -238,10 +239,14 @@ void ArmPortInit(void)
 
 void ARMMotorAngleReq(void)
 {
-    Emm42_Motor_QueryPosition(&a1);
-    Emm42_Motor_QueryPosition(&a2);
-    Emm42_Motor_QueryPosition(&a3);
-    Emm42_Motor_QueryPosition(&a4);
+    static uint8_t round = 0;
+    switch (round) {
+    case 0: Emm42_Motor_QueryPosition(&a1); break;
+    case 1: Emm42_Motor_QueryPosition(&a2); break;
+    case 2: Emm42_Motor_QueryPosition(&a3); break;
+    case 3: Emm42_Motor_QueryPosition(&a4); break;
+    }
+    round = (round + 1) & 3;   // 0→1→2→3→0...
 }
 
 /**

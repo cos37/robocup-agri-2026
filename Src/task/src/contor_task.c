@@ -38,7 +38,7 @@ void Sensor_CollectTask(void* parameters)
         ARMMotorAngleReq();
         float yaw = -get_yaw_float()/180*PI;
         Robot_OdometryUpdate(&g_robot_pos,Chass_LeftPulse(),-Chass_RightPulse(),yaw);
-        vTaskDelay(pdMS_TO_TICKS(6));
+        vTaskDelay(pdMS_TO_TICKS(8));
         /* code */
     }
 }
