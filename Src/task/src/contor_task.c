@@ -76,7 +76,7 @@ void vArmSensorCollect(void*pvparmeters)
 
     for (;;)
     {
-        
+        ArmMatrixUpdate();
         ArmHandle();
         vTaskDelay(pdMS_TO_TICKS(20));
     }

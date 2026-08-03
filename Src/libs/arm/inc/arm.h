@@ -32,10 +32,15 @@ int ArmGetError(void);
 void ArmClearError(void);
 void ArmMatrixUpdate(void);
 
-/* 直接访问末端节点（ArmMatrixUpdate 后有效） */
+/* 直接访问运动学树节点 */
+extern struct ArmTreeNode* base;
 extern struct ArmTreeNode* e_grab;
 
 /* 工具坐标系相对运动（基于矩阵库） */
 void ArmGetToolAxis(int axis, float* dx, float* dy, float* dz);
 int ArmMoveRel(float dx, float dy, float dz, ArmStrategy_t S);
+void ArmFK(float a1, float a2, float a3, float a4,
+           float* x, float* y, float* z, float* pitch);
+void ArmFK_Geom(float a1, float a2, float a3, float a4,
+                float* x, float* y, float* z, float* pitch);
 #endif

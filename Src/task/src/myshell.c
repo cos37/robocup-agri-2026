@@ -314,9 +314,47 @@ int SetGrabAim(int argc,char*argv[])
     return 0;
 }
 
-int PrintMartix(int argc,char*argv[])
+static void PrintOneNode(ArmTreeNode_t* node)
 {
-    
+    if (!node) return;
+    printf("===== %s =====\r\n", node->name);
+    printf("[Local]\r\n");
+    print_matrix(node->p_local);
+    printf("[Absolute]\r\n");
+    print_matrix(node->p_absolute);
+    printf("\r\n");
+}
+
+static void PrintTreeWalk(ArmTreeNode_t* node)
+{
+    if (!node) return;
+    PrintOneNode(node);
+    PrintTreeWalk(node->child);
+    PrintTreeWalk(node->next_sibling);
+}
+
+int PrintMartix(int argc, char* argv[])
+{
+    ArmMatrixUpdate();   // 先刷新矩阵
+
+    if (argc < 2) {
+        // 默认：打印末端执行器
+        PrintOneNode(e_grab);
+    } else if (strcmp(argv[1], "all") == 0) {
+        // 打印全部节点
+        PrintTreeWalk(base);
+    } else {
+        // 按名字查找
+        ArmTreeNode_t* node = FindNodeByName(base, argv[1]);
+        if (node) {
+            PrintOneNode(node);
+        } else {
+            printf("node '%s' not found\r\n", argv[1]);
+            printf("nodes: base j1 j2 j3 d_j34 j4 d1 grab\r\n");
+            return -1;
+        }
+    }
+    return 0;
 }
 
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
@@ -423,6 +461,46 @@ SHELL_EXPORT_CMD(
     grab,
     SetGrabAim,
     "set grab aim: grab <x> <y>"
+);
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    matrix,
+    PrintMartix,
+    "print node matrix: matrix [name|all]"
+);
+
+int FKCmp(int argc, char* argv[])
+{
+    if (argc < 5) {
+        printf("Usage: fk_cmp <j1_deg> <j2_deg> <j3_deg> <j4_deg>\r\n");
+        return -1;
+    }
+
+    float a1 = atof(argv[1]) * PI / 180.0f;
+    float a2 = atof(argv[2]) * PI / 180.0f;
+    float a3 = atof(argv[3]) * PI / 180.0f;
+    float a4 = atof(argv[4]) * PI / 180.0f;
+
+    float mx, my, mz, mp;
+    float gx, gy, gz, gp;
+
+    ArmFK(a1, a2, a3, a4, &mx, &my, &mz, &mp);
+    ArmFK_Geom(a1, a2, a3, a4, &gx, &gy, &gz, &gp);
+
+    printf("        Matrix(DH)   Geometric\r\n");
+    printf("  x:    %8.4f     %8.4f   diff=%.4f\r\n", mx, gx, mx - gx);
+    printf("  y:    %8.4f     %8.4f   diff=%.4f\r\n", my, gy, my - gy);
+    printf("  z:    %8.4f     %8.4f   diff=%.4f\r\n", mz, gz, mz - gz);
+    printf("pitch:  %8.4f     %8.4f   diff=%.4f\r\n", mp, gp, mp - gp);
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    fk_cmp,
+    FKCmp,
+    "compare matrix FK vs geometric FK: fk_cmp <j1> <j2> <j3> <j4> (deg)"
 );
 
 

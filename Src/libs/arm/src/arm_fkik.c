@@ -22,7 +22,7 @@
 
 
 
-static ArmTreeNode_t* base;
+ArmTreeNode_t* base;
 static ArmTreeNode_t* j1;
 static ArmTreeNode_t* j2;
 static ArmTreeNode_t* j3;
@@ -58,19 +58,19 @@ void ArmFKInit(void)
     // LinkParentChild(dummpy_link1, e_camera);
 
     // 设置 DH 参数
-    ModefiedDHParam dh = (ModefiedDHParam){0, 0, 0.162f, 0};   //dh顺序 连杆长度a,连杆扭角alpha,连杆偏距d,关节角theta 
+    ModefiedDHParam dh = (ModefiedDHParam){0, 0, 0.1570f, 0};   // base 是坐标原点 (0,0,0)
     SetDHParams(base, dh);
     dh = (ModefiedDHParam){0, 0, 0.058f, 0};   //dh顺序 连杆长度a,连杆扭角alpha,连杆偏距d,关节角theta 
     SetDHParams(j1, dh);
-    dh = (ModefiedDHParam){0, M_PI_2, 0, M_PI}; // j2
+    dh = (ModefiedDHParam){0, M_PI_2, 0, M_PI}; // j2 (上臂 L1=0.15)
     SetDHParams(j2, dh);
-    dh = (ModefiedDHParam){0.15f, 0, 0, -M_PI_2}; // j3
+    dh = (ModefiedDHParam){0.15f, 0, 0, -M_PI_2}; // j3 关节节点
     SetDHParams(j3, dh);
-    dh = (ModefiedDHParam){0.05f, 0, 0.0f, -M_PI_2}; // dummpy_j34
+    dh = (ModefiedDHParam){0.05f, 0, 0.0f, -M_PI_2}; // dummpy_j34 (前臂 L2≈0.24)
     SetDHParams(dummpy_j34, dh);
-    dh = (ModefiedDHParam){0.23473f, 0, 0.0f, -M_PI_2}; // j4
+    dh = (ModefiedDHParam){0.23473f, 0, 0.0f, -M_PI_2}; // j4 关节节点
     SetDHParams(j4, dh);
-    dh = (ModefiedDHParam){0.03219f, 0, 0, M_PI_2}; // dummpy_link1
+    dh = (ModefiedDHParam){0.072f, 0, 0, M_PI_2}; // dummpy_link1 (工具 L_tool≈0.16)
     SetDHParams(dummpy_link1, dh);
     dh = (ModefiedDHParam){0.13822f, 0, 0, 0}; // e_grab
     SetDHParams(e_grab, dh);
@@ -111,9 +111,9 @@ void RelativeMartixUpdate(void)
     float angle3 = joint3->read_angle();
     float angle4 = joint4->read_angle();
     TransformMatrix t1 = BuildLocalFromModifiedDH(j1->dh_param,angle1);
-    TransformMatrix t2 = BuildLocalFromModifiedDH(j2->dh_param,angle2);
+    TransformMatrix t2 = BuildLocalFromModifiedDH(j2->dh_param,-angle2);
     TransformMatrix t3 = BuildLocalFromModifiedDH(j3->dh_param,angle3);
-    TransformMatrix t4 = BuildLocalFromModifiedDH(j4->dh_param,angle4);
+    TransformMatrix t4 = BuildLocalFromModifiedDH(j4->dh_param,angle4-angle3+angle2);
     ArmTreeNodeProduceLocal(j1,&t1);
     ArmTreeNodeProduceLocal(j2,&t2);
     ArmTreeNodeProduceLocal(j3,&t3);
@@ -175,7 +175,7 @@ void ArmMatrixUpdate(void)
     ArmTreeNodeUpdate(base);
 }
 
-int ArmIK(float x, float y, float z, float pitch, 
+int ArmIK(float x, float y, float z, float pitch,
            float* j1, float* j2, float* j3, float* j4)
 {
     // ---------- 固定几何参数 ----------
@@ -183,10 +183,14 @@ int ArmIK(float x, float y, float z, float pitch,
     const float L2 = 0.239996f;            // 等效小臂长度（J3→J4轴心）
     const float L_tool = 0.16076f;        // 工具长度（J4轴心→末端）
     const float offset_L = 0.209874f;      // L型拐角偏置角
-    const float offset_tool = 0.228811066545057f;   // 工具安装偏置角
+    const float offset_tool = 0.480234f;   // 工具安装偏置角
+    const float SHOULDER_Z = 0.215f;       // 肩关节在 base 坐标系中的 Z (j1.d)
     const float PI = 3.1415926535f;
 
-    if(sqrt(x*x+y*y+z*z)>0.42f)
+    // 将 base 坐标系下的 z 转换到肩关节坐标系
+    float z_sh = z - SHOULDER_Z;
+
+    if(sqrt(x*x+y*y+z_sh*z_sh)>0.42f)
     {
         return -1;
     }
@@ -199,9 +203,9 @@ int ArmIK(float x, float y, float z, float pitch,
     // 3. 虚拟末端朝向角 q4（去掉工具偏置）
     float q4 = pitch + offset_tool;   // pitch 即为末端物理姿态角 θ
 
-    // 4. 补偿工具长度，得到腕心位置 (在 R-Z 平面)
+    // 4. 补偿工具长度，得到腕心位置 (在 R-Z 平面，肩关节坐标系)
     float x_w = l - L_tool * cosf(q4);
-    float y_w = z + L_tool * sinf(q4);
+    float y_w = z_sh + L_tool * sinf(q4);
 
     // 5. 二连杆逆解求虚拟肩 q2 和虚拟肘 q3
     // 余弦定理求 cos(q3)
@@ -210,7 +214,7 @@ int ArmIK(float x, float y, float z, float pitch,
     if (cos_q3 > 1.0f) cos_q3 = 1.0f;
     if (cos_q3 < -1.0f) cos_q3 = -1.0f;
 
-    float q3 = acosf(cos_q3);   
+    float q3 = acosf(cos_q3);
 
     // 求虚拟肩关节 q2
     float q2 = atan2f(y_w, x_w) + atan2f(L2 * sinf(q3), L1 - L2 * cosf(q3));
@@ -249,9 +253,9 @@ void ArmFK(float angle1, float angle2, float angle3, float angle4,
 {
     // 1. 根据给定关节角度，构建各关节的局部变换矩阵并发布到树节点
     TransformMatrix t1 = BuildLocalFromModifiedDH(j1->dh_param, angle1);
-    TransformMatrix t2 = BuildLocalFromModifiedDH(j2->dh_param, angle2);
+    TransformMatrix t2 = BuildLocalFromModifiedDH(j2->dh_param, -angle2);
     TransformMatrix t3 = BuildLocalFromModifiedDH(j3->dh_param, angle3);
-    TransformMatrix t4 = BuildLocalFromModifiedDH(j4->dh_param, angle4);
+    TransformMatrix t4 = BuildLocalFromModifiedDH(j4->dh_param, angle4-angle3+angle2);
     ArmTreeNodeProduceLocal(j1, &t1);
     ArmTreeNodeProduceLocal(j2, &t2);
     ArmTreeNodeProduceLocal(j3, &t3);
@@ -267,6 +271,39 @@ void ArmFK(float angle1, float angle2, float angle3, float angle4,
     *z = T.m[2][3];
 
     *pitch = angle4;  // 末端姿态角即为关节4的角度
+}
+
+/**
+ * @brief 几何法正向运动学（与 IK 共用同一套几何参数，用于校准矩阵 FK）
+ *
+ * 此函数是 ArmIK 的逆过程，使用的 L1/L2/L_tool/SHOULDER_Z/offset_L/offset_tool
+ * 与 ArmIK 完全一致。若 ArmFK（矩阵法）与此函数输出不一致，说明 DH 参数表需要修正。
+ */
+void ArmFK_Geom(float angle1, float angle2, float angle3, float angle4,
+                float* x, float* y, float* z, float* pitch)
+{
+    const float L1 = 0.15f;
+    const float L2 = 0.239996f;
+    const float L_tool = 0.16076f;
+    const float offset_L = 0.209874f;
+    const float offset_tool = 0.480234f;
+    const float SHOULDER_Z = 0.215f;
+
+    // 物理角 → 虚拟角（与 IK 中的逆变换对应）
+    float q2 = M_PI - angle2;
+    float q3 = angle3 + offset_L;
+    float q4 = angle4 + offset_tool;
+
+    // 腕心在肩关节坐标系的 R-Z 平面位置
+    float x_w = L1 * cosf(q2) - L2 * cosf(q2 - q3);
+    float y_w = L1 * sinf(q2) - L2 * sinf(q2 - q3);
+
+    // 末端 = 腕心 + 工具偏移
+    float l_ = x_w + L_tool * cosf(q4);
+    *x = l_ * cosf(angle1);
+    *y = l_ * sinf(angle1);
+    *z = y_w - L_tool * sinf(q4) + SHOULDER_Z;
+    *pitch = angle4;
 }
 
 /**
