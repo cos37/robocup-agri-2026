@@ -5,6 +5,7 @@
 #include "tim.h"
 #include "arm.h"
 #include <stdio.h>
+#include "grabservice.h"
 // 类型定义放在最前面
 enum AppState {
     APPSTATE_IDLE = 0,
@@ -145,9 +146,15 @@ void AppA(void)
         // {
         //     vTaskDelay(pdMS_TO_TICKS(2000));
         // }
+
         while (!NavigationISFree()) ;
-        GrabALeftRight(pA[i],1);
-        GrabALeftRight(pA[i],-1);
+        // vTaskDelay(pdMS_TO_TICKS(1000));
+        float aim[2] = {0.0f,0.32f};
+        xQueueSend(grab_ac_req,&aim,pdMS_TO_TICKS(1));
+        vTaskDelay(pdMS_TO_TICKS(7000));
+        aim[1] = -0.32f;
+        xQueueSend(grab_ac_req,&aim,pdMS_TO_TICKS(1));
+        vTaskDelay(pdMS_TO_TICKS(7000));
     }
     AppS =APPSTATE_C; 
 }
@@ -162,13 +169,13 @@ void AppC(void)
     for (int i = 0; i < 12; i++) {
         Navigation_Req(pC[i].x, pC[i].y, pC[i].yaw);
         while (!NavigationISFree());
-        // while (!NavigationISFree()) {
-        //     vTaskDelay(pdMS_TO_TICKS(2000));
-        // }
-        GrabALeftRight(pC[i],1);
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        GrabALeftRight(pC[i],-1);
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        while (!NavigationISFree()) {
+            vTaskDelay(pdMS_TO_TICKS(2000));
+        }
+        // GrabALeftRight(pC[i],1);
+        // vTaskDelay(pdMS_TO_TICKS(1000));
+        // GrabALeftRight(pC[i],-1);
+        // vTaskDelay(pdMS_TO_TICKS(1000));
 
     }
     AppS = APPSTATE_IDLE;

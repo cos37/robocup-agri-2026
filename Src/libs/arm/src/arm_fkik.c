@@ -190,7 +190,7 @@ int ArmIK(float x, float y, float z, float pitch,
     // 将 base 坐标系下的 z 转换到肩关节坐标系
     float z_sh = z - SHOULDER_Z;
 
-    if(sqrt(x*x+y*y+z_sh*z_sh)>0.42f)
+    if(sqrt(x*x+y*y+z_sh*z_sh)>0.52f)
     {
         return -1;
     }

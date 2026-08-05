@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include "upbroad.h"
 #include "arm.h"
+#include "tim.h"
 
 void Sensor_CollectTask(void* parameters);
 void Chass_NavigationTask(void* parameters);
@@ -73,7 +74,6 @@ void vCanTxTask(void *pvParameters)
 
 void vArmSensorCollect(void*pvparmeters)
 {
-
     for (;;)
     {
         ArmMatrixUpdate();
