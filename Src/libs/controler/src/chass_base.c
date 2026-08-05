@@ -11,10 +11,10 @@ Emm42_Motor_t motor_right2;
 
 void Chass_BaseInit(void)
 {
-    Emm42_Motor_Init(&motor_left1,&hcan1,1);
-    Emm42_Motor_Init(&motor_right1,&hcan1,2);
-    Emm42_Motor_Init(&motor_left2,&hcan1,3);
-    Emm42_Motor_Init(&motor_right2,&hcan1,4);
+    Emm42_Motor_Init(&motor_left1,&hcan1,2);
+    Emm42_Motor_Init(&motor_right1,&hcan1,1);
+    Emm42_Motor_Init(&motor_left2,&hcan1,4);
+    Emm42_Motor_Init(&motor_right2,&hcan1,3);
 
     Emm42_Motor_SetEnable(&motor_left1,1);
     Emm42_Motor_SetEnable(&motor_right1,1);
@@ -86,8 +86,8 @@ void Chass_SetSpeed(float liner,float angler)
     int32_t left_rpm = (int32_t)((left/(2*PI*Wheel_R))*60);
     int32_t right_rpm = (int32_t)((right/(2*PI*Wheel_R))*60);
 
-    uint8_t left_sign = sign_to_binary(left_rpm);
-    uint8_t right_sign = sign_to_binary(right_rpm);
+    uint8_t left_sign = sign_to_binary(-left_rpm);
+    uint8_t right_sign = sign_to_binary(-right_rpm);
 
     Emm42_Motor_ControlSpeed(&motor_left1,left_sign,absolute_value(left_rpm),0);
     Emm42_Motor_ControlSpeed(&motor_left2,left_sign,absolute_value(left_rpm),0);

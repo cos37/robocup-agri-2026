@@ -152,7 +152,7 @@ void AppA(void)
         float aim[2] = {0.0f,0.32f};
         xQueueSend(grab_ac_req,&aim,pdMS_TO_TICKS(1));
         vTaskDelay(pdMS_TO_TICKS(7000));
-        aim[1] = -0.32f;
+        aim[1] = -0.3f;
         xQueueSend(grab_ac_req,&aim,pdMS_TO_TICKS(1));
         vTaskDelay(pdMS_TO_TICKS(7000));
     }

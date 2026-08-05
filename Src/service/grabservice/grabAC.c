@@ -10,9 +10,10 @@
 /* ===== 常量配置 ===== */
 #define DETECT_Z       0.10f    // 观察高度 (base 系)
 #define TEMP_Z         0.20f    // 临时高度 (base 系)
-#define GRAB_Z        0.02f    // 抓取高度
+#define GRAB_Z        0.05f    // 抓取高度
 #define RELEASE_Z      0.10f    // 释放高度
-#define GRAB_PITCH     0.7853f  // 观察/抓取姿态 (45°)
+#define DETECT_PITCH     0.7853f  // 观察/抓取姿态 (45°)
+#define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
 #define SAFE_Z         0.10f    // 安全高度
 #define PIXEL_THRESH   100      // X方向像素对准阈值
@@ -81,7 +82,7 @@ static void GrabIdle(void)
     g_grab_retry  = 0;
 
     ArmReqThen(G_DETECT_MOVE,
-               g_aim[0], g_aim[1], TEMP_Z, GRAB_PITCH,
+               g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
                STRATEGY_NONE_STRATEGY);
 }
 
@@ -92,14 +93,14 @@ static void GrabDetectMove(void)
         GrabOpen();
         vTaskDelay(pdMS_TO_TICKS(400));
         ArmReqThen(G_DETECT_DESCEND,
-                   g_aim[0], g_aim[1], DETECT_Z, GRAB_PITCH,
+                   g_aim[0], g_aim[1], DETECT_Z, DETECT_PITCH,
                    STRATEGY_NONE_STRATEGY);
     } else if (ArmGetError() != ARM_ERR_NONE) {
         printf("[GRAB] detect move error: %d, retry %d/%d\r\n",
                ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
         ArmClearError();
         if (++g_grab_retry < GRAB_MAX_RETRY) {
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, GRAB_PITCH,
+            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
                    STRATEGY_NONE_STRATEGY);
         } else {
             g_state = G_IDLE;
@@ -120,7 +121,7 @@ static void GrabDetectDescend(void)
                ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
         ArmClearError();
         if (++g_grab_retry < GRAB_MAX_RETRY) {
-            ArmReq(g_aim[0], g_aim[1], DETECT_Z, GRAB_PITCH,
+            ArmReq(g_aim[0], g_aim[1], DETECT_Z, DETECT_PITCH,
                    STRATEGY_NONE_STRATEGY);
         } else {
             g_state = G_IDLE;
@@ -208,7 +209,7 @@ static void GrabWait(void)
         printf("[GRAB] grip done, lift from (%.3f,%.3f) to z=%.3f\r\n",
                g_grab_xy[0], g_grab_xy[1], SAFE_Z);
         ArmReqThen(G_GRAB_LIFT_WAIT,
-                   g_grab_xy[0], g_grab_xy[1], SAFE_Z, GRAB_PITCH,
+                   g_grab_xy[0], g_grab_xy[1], SAFE_Z, DETECT_PITCH,
                    STRATEGY_NONE_STRATEGY);
     } else if (ArmGetError() != ARM_ERR_NONE) {
         printf("[GRAB] grab error: %d, retry %d/%d\r\n",
@@ -218,7 +219,7 @@ static void GrabWait(void)
             // 从检测阶段重新开始
             g_vision_retry = 0;
             g_look_flush = true;
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, GRAB_PITCH,
+            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
                    STRATEGY_NONE_STRATEGY);
             g_state = G_DETECT_MOVE;
         } else {
@@ -238,7 +239,7 @@ static void GrabLiftWait(void)
         if (++g_grab_retry < GRAB_MAX_RETRY) {
             g_vision_retry = 0;
             g_look_flush = true;
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, GRAB_PITCH,
+            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
                    STRATEGY_NONE_STRATEGY);
             g_state = G_DETECT_MOVE;
         } else {
@@ -251,10 +252,10 @@ static void GrabReleaseMove(void)
 {
     // 移到释放点：从前方向后拉，抬到释放高度
     float j1_ang = GetJoint(0)->read_angle();
-    float rx = -0.2f;
-    float ry = 0.001f; // 轻微偏移，避免碰撞
+    float rx = 0.2f;
+    float ry = 0.0f; // 轻微偏移，避免碰撞
     ArmReqThen(G_RELEASE_WAIT,
-               rx, ry, 0.2f, GRAB_PITCH,
+               rx, ry, 0.2f, DETECT_PITCH,
                STRATEGY_NONE_STRATEGY);
 }
 
