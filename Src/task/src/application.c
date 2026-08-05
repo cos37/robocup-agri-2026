@@ -142,21 +142,17 @@ void AppA(void)
 {
     for (int i = 0; i < 5; i++) {
         Navigation_Req(pA[i].x, pA[i].y, pA[i].yaw);
-        // while (!NavigationISFree()) 
-        // {
-        //     vTaskDelay(pdMS_TO_TICKS(2000));
-        // }
-
         while (!NavigationISFree()) ;
-        // vTaskDelay(pdMS_TO_TICKS(1000));
-        float aim[2] = {0.0f,0.32f};
-        xQueueSend(grab_ac_req,&aim,pdMS_TO_TICKS(1));
-        vTaskDelay(pdMS_TO_TICKS(7000));
+
+        float aim[2] = {0.0f, 0.32f};
+        xQueueSend(grab_ac_req, &aim, pdMS_TO_TICKS(1));
+        GrabNotifyWait(portMAX_DELAY);   // 阻塞等待抓取完成通知
+
         aim[1] = -0.3f;
-        xQueueSend(grab_ac_req,&aim,pdMS_TO_TICKS(1));
-        vTaskDelay(pdMS_TO_TICKS(7000));
+        xQueueSend(grab_ac_req, &aim, pdMS_TO_TICKS(1));
+        GrabNotifyWait(portMAX_DELAY);   // 阻塞等待抓取完成通知
     }
-    AppS =APPSTATE_C; 
+    AppS = APPSTATE_C;
 }
 
 void AppB(void)

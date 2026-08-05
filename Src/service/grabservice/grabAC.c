@@ -6,6 +6,7 @@
 #include <math.h>
 #include "myqueuepack.h"
 #include <stdbool.h>
+#include "semphr.h"
 
 /* ===== 常量配置 ===== */
 #define DETECT_Z       0.10f    // 观察高度 (base 系)
@@ -35,6 +36,7 @@ enum GrabState_e {
 };
 
 QueueHandle_t grab_ac_req;
+SemaphoreHandle_t g_grab_done_sem = NULL;
 
 static enum GrabState_e g_state = G_IDLE;
 static float g_aim[2] = {0};       // 用户请求的目标 x,y
@@ -287,12 +289,17 @@ void GrabACTask(void* param)
     }
 
     static uint32_t hb_tick = 0;
-    static enum GrabState_e last_state = 99;
+    static enum GrabState_e last_state = G_IDLE;
 
     for (;;) {
         // 状态变化时打印
         if (g_state != last_state) {
             printf("[GRAB] state: %d -> %d\r\n", last_state, g_state);
+            // 从非 IDLE 回到 IDLE：通知等待者
+            if (g_state == G_IDLE && last_state != G_IDLE) {
+                xSemaphoreGive(g_grab_done_sem);
+                printf("[GRAB] notify: grab cycle complete\r\n");
+            }
             last_state = g_state;
         }
         // 心跳：卡在同一状态超 3 秒告警
@@ -320,5 +327,16 @@ void GrabACTask(void* param)
 
 void CreateGrabACTask(UBaseType_t priority, UBaseType_t stack_size)
 {
+    g_grab_done_sem = xSemaphoreCreateBinary();
+    if (g_grab_done_sem == NULL) {
+        printf("[GRAB] semaphore create failed!\r\n");
+    }
     xTaskCreate(GrabACTask, "GrabAC", stack_size, NULL, priority, NULL);
+}
+
+void GrabNotifyWait(uint32_t timeout_ms)
+{
+    if (g_grab_done_sem != NULL) {
+        xSemaphoreTake(g_grab_done_sem, timeout_ms);
+    }
 }

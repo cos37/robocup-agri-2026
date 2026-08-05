@@ -5,8 +5,11 @@
 #include "freertos.h"
 #include "task.h"
 #include "queue.h"
+#include "semphr.h"
 #include "myqueuepack.h"
 
+extern SemaphoreHandle_t g_grab_done_sem;
 
-void CreateGrabACTask(UBaseType_t priority,UBaseType_t stack_size);
+void CreateGrabACTask(UBaseType_t priority, UBaseType_t stack_size);
+void GrabNotifyWait(uint32_t timeout_ms);
 #endif
