@@ -95,18 +95,18 @@ void AppInit(void)
     pA[3] = POSITION(2.25f, 0.0f, 0.0f);
     pA[4] = POSITION(0.0f, 0.0f, -1.57);
 
-    pC[0] = POSITION(0.0f, -1.9f, 0.0f);
-    pC[1] = POSITION(0.45f, -1.9f,  0.0f);
-    pC[2] = POSITION(0.95f, -1.9f,  0.0f);
-    pC[3] = POSITION(1.45f, -1.9f, 0.0f);
-    pC[4] = POSITION(1.95f, -1.9f,  0.0f);
-    pC[5] = POSITION(2.45f, -1.9f,  0.0f);
-    pC[6] = POSITION(2.45f, -2.7f,  -3.14f);
-    pC[7] = POSITION(1.95f, -2.7f,  -3.14f);
-    pC[8] = POSITION(1.45f, -2.7f,  -3.14f);
-    pC[9] = POSITION(0.95f, -2.7f,  -3.14f);
-    pC[10] = POSITION(0.45f, -2.7f, -3.14f);
-    pC[11] = POSITION(0.00f, -2.7f, -3.14f);
+    pC[0] = POSITION(0.0f, -1.95f, 0.0f);
+    pC[1] = POSITION(0.45f, -1.95f,  0.0f);
+    pC[2] = POSITION(0.95f, -1.95f,  0.0f);
+    pC[3] = POSITION(1.45f, -1.95f, 0.0f);
+    pC[4] = POSITION(1.95f, -1.95f,  0.0f);
+    pC[5] = POSITION(2.45f, -1.95f,  0.0f);
+    pC[6] = POSITION(2.45f, -2.75f,  -3.14f);
+    pC[7] = POSITION(1.95f, -2.75f,  -3.14f);
+    pC[8] = POSITION(1.45f, -2.75f,  -3.14f);
+    pC[9] = POSITION(0.95f, -2.75f,  -3.14f);
+    pC[10] = POSITION(0.45f, -2.75f, -3.14f);
+    pC[11] = POSITION(0.00f, -2.75f, -3.14f);
 }
 
 // 主任务循环
@@ -140,7 +140,7 @@ void AppIDLEFunc(void)
 
 void AppA(void)
 {
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 4; i++) {
         Navigation_Req(pA[i].x, pA[i].y, pA[i].yaw);
         while (!NavigationISFree()) ;
 
@@ -152,26 +152,35 @@ void AppA(void)
         xQueueSend(grab_ac_req, &aim, pdMS_TO_TICKS(1));
         GrabNotifyWait(portMAX_DELAY);   // 阻塞等待抓取完成通知
     }
-    AppS = APPSTATE_C;
+    AppS = APPSTATE_B;
 }
 
 void AppB(void)
 {
-    return ;
+    Navigation_Req(pA[4].x, pA[4].y, pA[4].yaw);
+    while (!NavigationISFree()) ;
+    Navigation_Req(pC[0].x, pC[0].y, pC[0].yaw);
+    while (!NavigationISFree());
+    AppS = APPSTATE_C;
 }
 
 void AppC(void)
 {
-    for (int i = 0; i < 12; i++) {
+    for (int i = 1; i < 12; i++) {
         Navigation_Req(pC[i].x, pC[i].y, pC[i].yaw);
         while (!NavigationISFree());
-        while (!NavigationISFree()) {
-            vTaskDelay(pdMS_TO_TICKS(2000));
-        }
+        while (!NavigationISFree()) ;
         // GrabALeftRight(pC[i],1);
         // vTaskDelay(pdMS_TO_TICKS(1000));
         // GrabALeftRight(pC[i],-1);
         // vTaskDelay(pdMS_TO_TICKS(1000));
+        float aim[2] = {0.0f, 0.3f};
+        xQueueSend(grab_ac_req, &aim, pdMS_TO_TICKS(1));
+        GrabNotifyWait(portMAX_DELAY);   // 阻塞等待抓取完成通知
+
+        aim[1] = -0.28f;
+        xQueueSend(grab_ac_req, &aim, pdMS_TO_TICKS(1));
+        GrabNotifyWait(portMAX_DELAY);  
 
     }
     AppS = APPSTATE_IDLE;

@@ -268,9 +268,9 @@ int K230SendCmd(int argc,char*argv[])
         return -1;
     }
     uint8_t cmd = (uint8_t)atoi(argv[1]);
-    if(cmd<1 || cmd>3)
+    if(cmd<1 || cmd>5)
     {
-        printf("cmd must be 1~3 \r\n");
+        printf("cmd must be 1~5 \r\n");
         return -1;
     }
     enum K230SendCmd_e c = (enum K230SendCmd_e)cmd;
@@ -525,6 +525,115 @@ SHELL_EXPORT_CMD(
     "move forward along tool: approach [distance_m]"
 );
 
+int K230QueueCmd(int argc, char *argv[])
+{
+    if (argc < 2) {
+        printf("Usage: k230q <cmd 1-5>\r\n");
+        printf("  1: DXDY     2: TYPE     3: XYZ\r\n");
+        printf("  4: QR       5: DECISION\r\n");
+        return -1;
+    }
+
+    int cmd = atoi(argv[1]);
+
+    switch (cmd) {
+        case 1: { // DXDY → arm_target_queue (type=2)
+            struct ObjPositionMessage_t pos;
+            if (xQueueReceive(arm_target_queue, &pos, pdMS_TO_TICKS(100)) == pdTRUE) {
+                if (pos.type == 2) {
+                    printf("DXDY: dx=%d dy=%d\r\n", pos.pixel[0], pos.pixel[1]);
+                } else {
+                    printf("DXDY: wrong type=%d, val=%.3f %.3f %.3f\r\n",
+                           pos.type, pos.fposition[0], pos.fposition[1], pos.fposition[2]);
+                }
+            } else {
+                printf("DXDY: no data (timeout)\r\n");
+            }
+            break;
+        }
+        case 2: { // TYPE → obj_type_queue
+            struct ObjMessage_t obj;
+            if (xQueueReceive(obj_type_queue, &obj, pdMS_TO_TICKS(100)) == pdTRUE) {
+                printf("TYPE: lable=0x%02X name=\"%s\"", obj.lable, obj.name);
+                if (obj.lable == OBJ_RIPE)
+                    printf(" [RIPE]");
+                if (obj.lable & OBJ_GOOFF)
+                    printf(" [GOOFF]");
+                if (obj.lable == 0x00)
+                    printf(" [IMMATURE]");
+                if (obj.lable == 0xFF)
+                    printf(" [NO_TARGET]");
+                printf("\r\n");
+            } else {
+                printf("TYPE: no data (timeout)\r\n");
+            }
+            break;
+        }
+        case 3: { // XYZ → arm_target_queue (type=1)
+            struct ObjPositionMessage_t pos;
+            if (xQueueReceive(arm_target_queue, &pos, pdMS_TO_TICKS(100)) == pdTRUE) {
+                if (pos.type == 1) {
+                    printf("XYZ: x=%.4f y=%.4f z=%.4f\r\n",
+                           pos.fposition[0], pos.fposition[1], pos.fposition[2]);
+                } else {
+                    printf("XYZ: wrong type=%d, val=%d %d\r\n",
+                           pos.type, pos.pixel[0], pos.pixel[1]);
+                }
+            } else {
+                printf("XYZ: no data (timeout)\r\n");
+            }
+            break;
+        }
+        case 4: { // QR → qr_position_queue
+            struct QRPositionMessage_t qr;
+            if (xQueueReceive(qr_position_queue, &qr, pdMS_TO_TICKS(100)) == pdTRUE) {
+                if (qr.count == 0) {
+                    printf("QR: FAIL (count=0, scan timeout/invalid)\r\n");
+                } else {
+                    printf("QR: count=%d positions:", qr.count);
+                    for (uint8_t i = 0; i < qr.count && i < 12; i++) {
+                        printf(" %d", qr.positions[i]);
+                    }
+                    printf("\r\n");
+                }
+            } else {
+                printf("QR: no data (timeout)\r\n");
+            }
+            break;
+        }
+        case 5: { // DECISION → decision_queue
+            struct DecisionMessage_t dec;
+            if (xQueueReceive(decision_queue, &dec, pdMS_TO_TICKS(100)) == pdTRUE) {
+                printf("DECISION: 0x%02X", dec.decision);
+                switch (dec.decision) {
+                    case DECISION_SKIP:         printf(" SKIP\r\n");          break;
+                    case DECISION_GRAB:         printf(" GRAB\r\n");          break;
+                    case DECISION_BAD_GRAB:     printf(" BAD_GRAB\r\n");      break;
+                    case DECISION_IMMATURE:     printf(" IMMATURE\r\n");      break;
+                    case DECISION_WRONG_TYPE:   printf(" WRONG_TYPE\r\n");    break;
+                    case DECISION_QR_NOT_READY: printf(" QR_NOT_READY\r\n");  break;
+                    case DECISION_TASK_DONE:    printf(" TASK_DONE\r\n");     break;
+                    case DECISION_NO_TARGET:    printf(" NO_TARGET\r\n");     break;
+                    default:                    printf(" UNKNOWN\r\n");       break;
+                }
+            } else {
+                printf("DECISION: no data (timeout)\r\n");
+            }
+            break;
+        }
+        default:
+            printf("invalid cmd %d, valid: 1-5\r\n", cmd);
+            return -1;
+    }
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    k230q,
+    K230QueueCmd,
+    "read K230 queue by cmd: k230q <1-5> (1=DXDY 2=TYPE 3=XYZ 4=QR 5=DECISION)"
+);
 
 
 

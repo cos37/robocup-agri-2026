@@ -13,7 +13,7 @@
 #define TEMP_Z         0.20f    // 临时高度 (base 系)
 #define GRAB_Z        0.05f    // 抓取高度
 #define RELEASE_Z      0.10f    // 释放高度
-#define DETECT_PITCH     0.7853f  // 观察/抓取姿态 (45°)
+#define DETECT_PITCH     1.0472f  // 观察/抓取姿态 (60°)
 #define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
 #define SAFE_Z         0.10f    // 安全高度
@@ -45,7 +45,10 @@ static uint8_t g_vision_retry = 0; // 视觉微调重试计数
 static uint8_t g_grab_retry  = 0;  // 抓取整体重试计数
 static bool    g_look_flush   = true; // 进入 LOOK 时清队列
 static float   g_grab_xy[2]   = {0}; // 抓取时的目标 x,y
+static uint8_t g_no_detect_count = 0;   // 连续无检测计数
+static uint8_t g_pitch_adj_step = 0;    // pitch 调整步数 (0=未调整)
 #define GRAB_MAX_RETRY 3
+#define NO_DETECT_THRESH  3              // 连续无检测阈值，触发 pitch 调整
 
 /* ===== 辅助：发起运动 + 切状态 ===== */
 static inline void ArmReqThen(enum GrabState_e next,
@@ -82,6 +85,8 @@ static void GrabIdle(void)
     g_l_xy = sqrtf(g_aim[0]*g_aim[0] + g_aim[1]*g_aim[1]);
     g_vision_retry = 0;
     g_grab_retry  = 0;
+    g_no_detect_count = 0;
+    g_pitch_adj_step  = 0;
 
     ArmReqThen(G_DETECT_MOVE,
                g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
@@ -164,11 +169,42 @@ static void GrabDetectLook(void)
 
     printf("[GRAB] K230: type=%d dx=%d dy=%d\r\n", pos.type, dx, dy);
 
+    // ---- 无检测：dx=0 且 dy=0，说明 K230 没识别到果子 ----
+    if (dx == 0 && dy == 0) {
+        g_no_detect_count++;
+        if (g_no_detect_count >= NO_DETECT_THRESH) {
+            g_no_detect_count = 0;
+            g_pitch_adj_step++;
+
+            // 交替方向：奇数次 +，偶数次 -
+            int sign = (g_pitch_adj_step % 2 == 1) ? 1 : -1;
+            float mag = ((g_pitch_adj_step + 1) / 2) * 0.1f;
+            float new_pitch = DETECT_PITCH + sign * mag;
+
+            // 限定在 [0.3, 1.3] rad
+            if (new_pitch > 0.8f) new_pitch = 1.3f;
+            if (new_pitch < 0.3f) new_pitch = 0.3f;
+
+            joint_t* j4 = GetJoint(3);
+            j4->write_angle(new_pitch);
+            printf("[GRAB] no detect %d ×, adjust pitch step=%d → %.3f\r\n",
+                   NO_DETECT_THRESH, g_pitch_adj_step, new_pitch);
+            vTaskDelay(pdMS_TO_TICKS(300));
+        }
+        // 重发 K230 请求
+        uint8_t cmd = K230_GET_DXDY;
+        xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+        return;
+    }
+
+    // 有检测到果子，重置无检测计数
+    g_no_detect_count = 0;
+
     // X方向对准 → 抓取
     if (abs(dx) < PIXEL_THRESH && dx != 0 && dy != 0) {
         float j1_ang = GetJoint(0)->read_angle();
-        float tx = 0.4f * cosf(j1_ang);
-        float ty = 0.4f * sinf(j1_ang);
+        float tx = 0.41f * cosf(j1_ang);
+        float ty = 0.41f * sinf(j1_ang);
         printf("[GRAB] aligned, move to x=%.3f y=%.3f z=%.3f\r\n",
                tx, ty, GRAB_Z);
         g_grab_xy[0] = tx;
@@ -179,17 +215,10 @@ static void GrabDetectLook(void)
         return;
     }
 
-    // 微调 j1
+    // 微调 j1（检测到果子但水平未对准）
     joint_t* j1 = GetJoint(0);
-    float adj = 0.0f;
-    if(dx == 0)
-    {
+    float adj = (dx > 0) ? -0.05f : 0.05f;
 
-    }else
-    {
-        adj = (dx > 0) ? -0.05f : 0.05f;
-    }
-    
     float new_j1 = j1->read_angle() + adj;
     if (new_j1 < j1->joint_min) new_j1 = j1->joint_min;
     if (new_j1 > j1->joint_max) new_j1 = j1->joint_max;
@@ -211,7 +240,7 @@ static void GrabWait(void)
         printf("[GRAB] grip done, lift from (%.3f,%.3f) to z=%.3f\r\n",
                g_grab_xy[0], g_grab_xy[1], SAFE_Z);
         ArmReqThen(G_GRAB_LIFT_WAIT,
-                   g_grab_xy[0], g_grab_xy[1], SAFE_Z, DETECT_PITCH,
+                   g_grab_xy[0], g_grab_xy[1], SAFE_Z, GRAB_PITCH,
                    STRATEGY_NONE_STRATEGY);
     } else if (ArmGetError() != ARM_ERR_NONE) {
         printf("[GRAB] grab error: %d, retry %d/%d\r\n",

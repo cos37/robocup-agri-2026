@@ -6,6 +6,9 @@ QueueHandle_t k230_message_rx_queue;
 QueueHandle_t k230_cmd_tx_queue;
 QueueHandle_t arm_target_queue;
 QueueHandle_t language_queue;
+QueueHandle_t qr_position_queue;
+QueueHandle_t decision_queue;
+QueueHandle_t obj_type_queue;
 
 TaskHandle_t xK230LSHandle = NULL;
 
@@ -100,6 +103,17 @@ void K230ListenCB(void) {
                     rx_state = 2;
                     rx_count = 0;         // 用于计数已收字节（包括 lable）
                     break;
+                case K230_GET_QR:
+                    // 变长命令，第一字节=count，后续 count 字节=位置编号
+                    rx_expected_len = 0; // 不使用，变长
+                    rx_state = 2;
+                    rx_count = 0;         // 0=等待 count 字节
+                    break;
+                case K230_GET_DECISION:
+                    rx_expected_len = 1;  // 固定 1 字节
+                    rx_state = 2;
+                    rx_count = 0;
+                    break;
                 default:
                     rx_state = 0; // 未知命令，重置
                     break;
@@ -133,6 +147,36 @@ void K230ListenCB(void) {
                         }
                     }
                 }
+            } else if (rx_cmd == K230_GET_QR) {
+                // -------- QR 变长命令处理：第一字节=count，后续count字节=位置编号 --------
+                if (rx_count == 0) {
+                    uint8_t qr_count = rx_buff;
+                    rx_data[rx_count++] = qr_count;
+                    if (qr_count == 0) {
+                        // count=0 表示 QR 扫描失败/超时
+                        struct K230Message_t msg;
+                        msg.type = K230_GET_QR;
+                        msg.k230pack.qr_positions.count = 0;
+                        xQueueSendFromISR(k230_message_rx_queue, &msg, &xHigherPriorityTaskWoken);
+                        portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+                        rx_state = 0;
+                    }
+                } else {
+                    rx_data[rx_count++] = rx_buff;
+                    uint8_t qr_count = rx_data[0];
+                    if (rx_count >= 1 + qr_count) {
+                        struct K230Message_t msg;
+                        msg.type = K230_GET_QR;
+                        msg.k230pack.qr_positions.count = qr_count;
+                        uint8_t limit = (qr_count < 12) ? qr_count : 12;
+                        for (uint8_t i = 0; i < limit; i++) {
+                            msg.k230pack.qr_positions.positions[i] = rx_data[1 + i];
+                        }
+                        xQueueSendFromISR(k230_message_rx_queue, &msg, &xHigherPriorityTaskWoken);
+                        portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+                        rx_state = 0;
+                    }
+                }
             } else {
                 // -------- 固定长度命令处理 --------
                 if (rx_count < rx_expected_len) {
@@ -147,6 +191,9 @@ void K230ListenCB(void) {
                                 break;
                             case K230_GET_XYZ:
                                 parse_get_xyz(rx_data, &msg);
+                                break;
+                            case K230_GET_DECISION:
+                                msg.k230pack.decision.decision = rx_data[0];
                                 break;
                             default:
                                 break;
@@ -168,10 +215,15 @@ void K230ListenCB(void) {
     }
     HAL_UART_Receive_IT(&K230_HUART,&rx_buff,1);
 }
+
 void K230ListenAndSendTask(void* parm)
 {
-    k230_message_rx_queue =xQueueCreate(1,sizeof(struct K230Message_t));
-    arm_target_queue =xQueueCreate(1,sizeof(struct ObjPositionMessage_t)); //覆盖型
+    k230_message_rx_queue = xQueueCreate(1, sizeof(struct K230Message_t));
+    arm_target_queue     = xQueueCreate(1, sizeof(struct ObjPositionMessage_t)); //覆盖型
+    qr_position_queue    = xQueueCreate(1, sizeof(struct QRPositionMessage_t));
+    decision_queue       = xQueueCreate(1, sizeof(struct DecisionMessage_t));
+    obj_type_queue       = xQueueCreate(1, sizeof(struct ObjMessage_t));
+
     USART_EnableUARTx_RXIT_CB(&K230_HUART,K230ListenCB);
     HAL_UART_Receive_IT(&K230_HUART,&rx_buff,1);
     static struct ObjPositionMessage_t position;
@@ -192,7 +244,16 @@ void K230ListenAndSendTask(void* parm)
                 #endif
                 break;
             case K230_GET_TYPE:
-            //先放着
+                {
+                    struct ObjMessage_t obj;
+                    obj.lable = raw_message.k230pack.name_state.lable;
+                    strncpy(obj.name, raw_message.k230pack.name_state.name, sizeof(obj.name) - 1);
+                    obj.name[sizeof(obj.name) - 1] = '\0';
+                    xQueueSend(obj_type_queue, &obj, pdMS_TO_TICKS(1));
+                    #ifdef DEBUG_K230
+                    printf("TYPE: lable=0x%02X name=%s\r\n", obj.lable, obj.name);
+                    #endif
+                }
                 break;
             case K230_GET_XYZ:
                 position.type = 1;
@@ -204,6 +265,25 @@ void K230ListenAndSendTask(void* parm)
                 printf("xyz: %f,%f,%f\r\n",position.fposition[0],position.fposition[1],position.fposition[2]);
                 #endif
 
+                break;
+            case K230_GET_QR:
+                xQueueSend(qr_position_queue,
+                           &raw_message.k230pack.qr_positions,
+                           pdMS_TO_TICKS(1));
+                #ifdef DEBUG_K230
+                printf("QR: count=%d pos=", raw_message.k230pack.qr_positions.count);
+                for (uint8_t i = 0; i < raw_message.k230pack.qr_positions.count; i++)
+                    printf("%d ", raw_message.k230pack.qr_positions.positions[i]);
+                printf("\r\n");
+                #endif
+                break;
+            case K230_GET_DECISION:
+                xQueueSend(decision_queue,
+                           &raw_message.k230pack.decision,
+                           pdMS_TO_TICKS(1));
+                #ifdef DEBUG_K230
+                printf("DECISION: 0x%02X\r\n", raw_message.k230pack.decision.decision);
+                #endif
                 break;
             default:
                 break;

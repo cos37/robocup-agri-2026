@@ -39,19 +39,48 @@ struct ObjMessage_t
  */
 enum K230SendCmd_e
 {
-    K230_GET_DXDY = 1, //返回obj中心点和图像中心点的距离
-    K230_GET_TYPE = 2, //获取水果种类,并且返回标签(好坏/成熟和不成熟)
-    K230_GET_XYZ = 3, //返回obj相对于相机的x,y,z坐标
+    K230_GET_DXDY = 1,     // 返回obj中心点和图像中心点的距离
+    K230_GET_TYPE = 2,     // 获取水果种类,并且返回标签(好坏/成熟和不成熟)
+    K230_GET_XYZ = 3,      // 返回obj相对于相机的x,y,z坐标
+    K230_GET_QR = 4,       // 获取二维码信息
+    K230_GET_DECISION = 5, // 获取抓取决策
 };
 
 #define OBJ_RIPE 0b10000000  //用一位描述是否成熟
 #define OBJ_GOOFF 0b01000000 //第二位描述水果是否损坏
 
-typedef enum K230SendCmd_e K230ReceveMessageType_e;  
+/* ===== CMD5 决策码 ===== */
+#define DECISION_SKIP         0x00  // 通用跳过/不抓
+#define DECISION_GRAB         0x01  // 正常成熟 -> 抓取
+#define DECISION_BAD_GRAB     0x02  // 坏果 -> 也要抓取
+#define DECISION_IMMATURE     0x03  // 未成熟 -> 不抓
+#define DECISION_WRONG_TYPE   0x04  // 与二维码要求不符 -> 不抓
+#define DECISION_QR_NOT_READY 0x05  // 二维码尚未解析完成
+#define DECISION_TASK_DONE    0x06  // 当前QR任务全部完成
+#define DECISION_NO_TARGET    0xFF  // 当前没有有效视觉目标
+
+typedef enum K230SendCmd_e K230ReceveMessageType_e;
+
+/**
+ * @brief CMD4 二维码位置顺序响应
+ */
+struct QRPositionMessage_t
+{
+    uint8_t count;              // 位置数量，0 表示 QR 扫描失败
+    uint8_t positions[12];      // 位置编号 (C区1~12, B区1~8)
+};
+
+/**
+ * @brief CMD5 抓取决策响应
+ */
+struct DecisionMessage_t
+{
+    uint8_t decision;           // DECISION_GRAB / DECISION_BAD_GRAB / ...
+};
 
 /**
  * @brief K230数据包格式
- * 
+ *
  */
 struct K230Message_t
 {
@@ -61,14 +90,32 @@ struct K230Message_t
     {
         struct ObjPositionMessage_t position;
         struct ObjMessage_t name_state;
+        struct QRPositionMessage_t qr_positions;
+        struct DecisionMessage_t decision;
     }k230pack;
-    
+
 };
+
+struct TofMessage_t{
+    
+    uint8_t id;
+
+    uint16_t distance;
+
+};
+
 
 extern QueueHandle_t k230_message_rx_queue;
 extern QueueHandle_t k230_cmd_tx_queue;
 extern QueueHandle_t arm_target_queue;
 extern QueueHandle_t language_queue;
-extern QueueHandle_t grab_ac_req; 
+extern QueueHandle_t grab_ac_req;
+extern QueueHandle_t tof_cmd_queue;
+extern QueueHandle_t tof_rx_queue;
+
+extern QueueHandle_t qr_position_queue;
+extern QueueHandle_t decision_queue;
+extern QueueHandle_t obj_type_queue;
+
 #endif // !_MYQUEUE_PACK_H_
 
