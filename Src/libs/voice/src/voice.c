@@ -4,6 +4,25 @@
 #include "task.h"
 #include "queue.h"
 #include "usart.h"
+#include "myqueuepack.h"
+#include <string.h>
+
+/**
+ * 00001~00020: 语音播报文件
+ * 00001~00010: 播报数字 1~10
+ * 00011~00016: 播报水果名称
+ * 11 苹果
+ * 12 梨
+ * 13 南瓜
+ * 14 辣椒
+ * 15 西红柿
+ * 16 洋葱
+ * 00017~00020: 播报其他信息
+ * 17 队伍信息
+ * 18 成熟
+ * 19 未成熟
+ * 20 坏果
+ */
 
 #define VOICE_QUEUE_LENGTH  12U
 #define VOICE_VOLUME        20U
@@ -148,4 +167,206 @@ bool Voice_PlayFruit(VoiceClip fruit, uint8_t quantity)
 bool Voice_Stop(void)
 {
     return Voice_Enqueue(VOICE_REQUEST_STOP, VOICE_CLIP_NUM_1, 0U);
+}
+
+/* ===================================================================
+ * K230 水果播报
+ * =================================================================== */
+
+QueueHandle_t grab_c_voice_queue;
+
+/* ---- K230 水果名 / 成熟度 -> VoiceClip ---- */
+
+VoiceClip Voice_NameToClip(const char *name)
+{
+    if (name == NULL) return 0;
+    if (strcmp(name, "tomato") == 0) return VOICE_CLIP_TOMATO;
+    if (strcmp(name, "lajiao") == 0) return VOICE_CLIP_PEPPER;
+    if (strcmp(name, "nangua") == 0) return VOICE_CLIP_PUMPKIN;
+    if (strcmp(name, "onion")  == 0) return VOICE_CLIP_EGGPLANT;
+    if (strcmp(name, "apple")  == 0) return VOICE_CLIP_APPLE;
+    if (strcmp(name, "pear")   == 0) return VOICE_CLIP_PEAR;
+    if (strcmp(name, "bad")    == 0) return VOICE_CLIP_BAD;
+    return 0;
+}
+
+VoiceClip Voice_LabelToStateClip(uint8_t lable)
+{
+    if (lable & OBJ_RIPE)  return VOICE_CLIP_MATURE;
+    if (lable & OBJ_GOOFF) return VOICE_CLIP_BAD;
+    if (lable == 0x00)     return VOICE_CLIP_INMATURE;
+    return 0;
+}
+
+/* ---- DTM 轮询 ---- */
+static volatile uint8_t announce_sub   = 0;   /* 0=空闲等队列, 1=等水果名播完, 2=等成熟度播完 */
+static volatile uint8_t voice_play_done = 0;  /* ISR 置1: DTM 返回停止状态 */
+static uint8_t  voice_rx_byte;                /* HAL_UART_Receive_IT 单字节目标 */
+static uint8_t  voice_rx_state = 0;           /* 帧解析: 0=等0xAA, 1=收CMD, 2=收LEN, 3=收数据, 4=收CHKSUM */
+static uint8_t  voice_rx_cmd;                 /* 应答命令码 */
+static uint8_t  voice_rx_len;                 /* 应答数据长度 */
+static uint8_t  voice_rx_idx;                 /* 已收数据字节数 */
+static uint8_t  voice_rx_buf[4];              /* 数据缓冲 */
+
+/* ---- DTM 状态查询命令 ---- */
+static void Voice_QueryStatus(void)
+{
+    /* 帧: 0xAA 0x01 0x00 CHKSUM */
+    uint8_t frame[4];
+    frame[0] = 0xAAU;
+    frame[1] = 0x01U;                        /* CMD: 查询状态 */
+    frame[2] = 0x00U;                        /* LEN: 无数据 */
+    frame[3] = frame[0] + frame[1] + frame[2]; /* CHKSUM */
+    (void)HAL_UART_Transmit(&huart5, frame, 4, HAL_MAX_DELAY);
+}
+
+/* ---- UART5 接收中断回调 ---- */
+static void Voice_RxISR(void)
+{
+    uint8_t byte = voice_rx_byte;
+
+    switch (voice_rx_state) {
+    case 0:  /* 等帧头 */
+        if (byte == 0xAAU) {
+            voice_rx_state = 1;
+        }
+        break;
+
+    case 1:  /* CMD */
+        voice_rx_cmd = byte;
+        voice_rx_state = 2;
+        break;
+
+    case 2:  /* LEN */
+        voice_rx_len = byte;
+        voice_rx_idx = 0;
+        if (voice_rx_len == 0) {
+            voice_rx_state = 4;  /* 无数据，直接等校验和 */
+        } else if (voice_rx_len <= sizeof(voice_rx_buf)) {
+            voice_rx_state = 3;
+        } else {
+            voice_rx_state = 0;  /* 长度异常，重置 */
+        }
+        break;
+
+    case 3:  /* DATA */
+        voice_rx_buf[voice_rx_idx++] = byte;
+        if (voice_rx_idx >= voice_rx_len) {
+            voice_rx_state = 4;
+        }
+        break;
+
+    case 4:  /* CHKSUM — 只关心 CMD=0x01 (查询状态应答) */
+        {
+            uint8_t calc = 0xAAU + voice_rx_cmd + voice_rx_len;
+            for (uint8_t i = 0; i < voice_rx_len; i++) {
+                calc += voice_rx_buf[i];
+            }
+            if (calc == byte && voice_rx_cmd == 0x01U && voice_rx_len == 1U) {
+                /* 0x01 应答: DATA[0]=0x00 停止, 0x01 播放中 */
+                if (voice_rx_buf[0] == 0x00U) {
+                    voice_play_done = 1;  /* ISR 通知任务: 播放完成 */
+                }
+            }
+        }
+        voice_rx_state = 0;
+        break;
+
+    default:
+        voice_rx_state = 0;
+        break;
+    }
+
+    HAL_UART_Receive_IT(&huart5, &voice_rx_byte, 1);
+}
+
+/* ---- 播报任务（子状态机 + 50ms 轮询）---- */
+static void Voice_AnnounceTask(void *argument)
+{
+    struct ObjMessage_t fruit;
+    VoiceClip fruit_clip = 0, state_clip = 0;
+    (void)argument;
+
+    for (;;) {
+        /* ============================================
+         * SUB 0: 阻塞等待播报请求
+         * ============================================ */
+        if (announce_sub == 0) {
+            if (xQueueReceive(grab_c_voice_queue, &fruit, portMAX_DELAY) != pdPASS) {
+                continue;
+                
+            }
+
+            fruit_clip = Voice_NameToClip(fruit.name);
+            state_clip = Voice_LabelToStateClip(fruit.lable);
+
+            if (fruit_clip != 0) {
+                Voice_Play(fruit_clip);
+                vTaskDelay(pdMS_TO_TICKS(150U));   /* 等 voice_queue → DTM 起播 */
+                Voice_QueryStatus();
+                voice_play_done = 0;
+                announce_sub = 1;
+            } else if (state_clip != 0) {
+                /* 无水果名，直接播成熟度 */
+                Voice_Play(state_clip);
+                vTaskDelay(pdMS_TO_TICKS(150U));
+                Voice_QueryStatus();
+                voice_play_done = 0;
+                announce_sub = 2;
+            }
+            /* 都没匹配 → 留 sub=0 */
+        }
+
+        /* ============================================
+         * SUB 1: 轮询水果名播完 → 播成熟度
+         * ============================================ */
+        else if (announce_sub == 1) {
+            if (voice_play_done) {
+                if (state_clip != 0) {
+                    Voice_Play(state_clip);
+                    vTaskDelay(pdMS_TO_TICKS(150U));
+                    Voice_QueryStatus();
+                    voice_play_done = 0;
+                    announce_sub = 2;
+                } else {
+                    announce_sub = 0;   /* 无成熟度，直接回空闲 */
+                }
+            } else {
+                Voice_QueryStatus();
+                vTaskDelay(pdMS_TO_TICKS(50U));
+            }
+        }
+
+        /* ============================================
+         * SUB 2: 轮询成熟度播完 → 回空闲
+         * ============================================ */
+        else {
+            if (voice_play_done) {
+                announce_sub = 0;
+            } else {
+                Voice_QueryStatus();
+                vTaskDelay(pdMS_TO_TICKS(50U));
+            }
+        }
+    }
+}
+
+bool Voice_IsAnnounceDone(void)
+{
+    return (announce_sub == 0);
+}
+
+void Voice_CreateAnnounceTask(UBaseType_t priority, uint16_t stack)
+{
+    grab_c_voice_queue = xQueueCreate(4, sizeof(struct ObjMessage_t));
+    configASSERT(grab_c_voice_queue != NULL);
+    configASSERT(xTaskCreate(Voice_AnnounceTask, "VoiceAnnc", stack, NULL,
+                             priority, NULL) == pdPASS);
+}
+
+/* ---- 启用 UART5 轮询 ---- */
+void Voice_EnablePolling(void)
+{
+    USART_EnableUARTx_RXIT_CB(&huart5, Voice_RxISR);
+    HAL_UART_Receive_IT(&huart5, &voice_rx_byte, 1);
 }

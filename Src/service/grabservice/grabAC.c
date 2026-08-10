@@ -7,12 +7,13 @@
 #include "myqueuepack.h"
 #include <stdbool.h>
 #include "semphr.h"
+#include "voice.h"
 
 /* ===== 常量配置 ===== */
 #define DETECT_Z       0.10f    // 观察高度 (base 系)
 #define TEMP_Z         0.20f    // 临时高度 (base 系)
 #define GRAB_Z        0.05f    // 抓取高度
-#define RELEASE_Z      0.10f    // 释放高度
+#define RELEASE_Z      0.15f    // 释放高度
 #define DETECT_PITCH     1.0472f  // 观察/抓取姿态 (60°)
 #define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
@@ -24,6 +25,7 @@ enum GrabState_e {
     G_IDLE = 0,
     G_DETECT_MOVE,       // 移动到临时高度 TEMP_Z
     G_DETECT_DESCEND,    // 下降到观察高度 DETECT_Z
+    G_GET_TYPE,          // 查询水果种类和成熟度
     G_DETECT_LOOK,       // K230 视觉微调
     G_GRAB_WAIT,         // 等待抓取到位
     G_GRAB_CLOSE,        // 闭合夹爪 + 上抬
@@ -32,7 +34,8 @@ enum GrabState_e {
     G_RELEASE_MOVE,      // 移动到释放点
     G_RELEASE_WAIT,      // 等待到达
     G_RELEASE_OPEN,      // 张开夹爪
-    G_DONE,              // 本次抓取完成
+    G_DONE,              // 本次抓取完成（移动回安全位）
+    G_VOICE_WAIT,        // 等待播报完成
 };
 
 QueueHandle_t grab_ac_req;
@@ -47,6 +50,7 @@ static bool    g_look_flush   = true; // 进入 LOOK 时清队列
 static float   g_grab_xy[2]   = {0}; // 抓取时的目标 x,y
 static uint8_t g_no_detect_count = 0;   // 连续无检测计数
 static uint8_t g_pitch_adj_step = 0;    // pitch 调整步数 (0=未调整)
+static struct ObjMessage_t g_fruit;     // 暂存水果种类，供播报
 #define GRAB_MAX_RETRY 3
 #define NO_DETECT_THRESH  3              // 连续无检测阈值，触发 pitch 调整
 
@@ -89,7 +93,7 @@ static void GrabIdle(void)
     g_pitch_adj_step  = 0;
 
     ArmReqThen(G_DETECT_MOVE,
-               g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
+               g_aim[0], g_aim[1], TEMP_Z, GRAB_PITCH,
                STRATEGY_NONE_STRATEGY);
 }
 
@@ -97,8 +101,6 @@ static void GrabDetectMove(void)
 {
     if (IsArmFree()) {
         // TEMP_Z 到达，下降到观察高度 DETECT_Z
-        GrabOpen();
-        vTaskDelay(pdMS_TO_TICKS(400));
         ArmReqThen(G_DETECT_DESCEND,
                    g_aim[0], g_aim[1], DETECT_Z, DETECT_PITCH,
                    STRATEGY_NONE_STRATEGY);
@@ -118,11 +120,12 @@ static void GrabDetectMove(void)
 static void GrabDetectDescend(void)
 {
     if (IsArmFree()) {
-        // 到达观察高度，开始视觉
-        g_look_flush = true;
-        uint8_t cmd = K230_GET_DXDY;
+        // 到达观察高度，开夹爪，查询水果种类和成熟度
+        GrabOpen();
+        vTaskDelay(pdMS_TO_TICKS(400));
+        uint8_t cmd = K230_GET_TYPE;
         xQueueSend(k230_cmd_tx_queue, &cmd, 0);
-        g_state = G_DETECT_LOOK;
+        g_state = G_GET_TYPE;
     } else if (ArmGetError() != ARM_ERR_NONE) {
         printf("[GRAB] descend error: %d, retry %d/%d\r\n",
                ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
@@ -134,6 +137,55 @@ static void GrabDetectDescend(void)
             g_state = G_IDLE;
         }
     }
+}
+
+static void GrabGetType(void)
+{
+    if (xQueueReceive(obj_type_queue, &g_fruit,
+                      pdMS_TO_TICKS(1500)) == pdTRUE) {
+
+        printf("[GRAB] TYPE: lable=0x%02X name=\"%s\"\r\n",
+               g_fruit.lable, g_fruit.name);
+
+        uint8_t lable = g_fruit.lable;
+
+        /* OBJ_NO_TARGET (0xFF)：无目标，不播报，直接回安全位 */
+        if (lable == 0xFF) {
+            printf("[GRAB] no target, skip\r\n");
+            ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
+                       STRATEGY_NONE_STRATEGY);
+            return;
+        }
+
+        /* 推到播报队列（有目标才播报） */
+        if (grab_c_voice_queue != NULL) {
+            xQueueSend(grab_c_voice_queue, &g_fruit, pdMS_TO_TICKS(1));
+        }
+
+        /* 未成熟 (0x00)：不抓，移到安全位，等播报完成 */
+        if (!(lable & OBJ_RIPE) && !(lable & OBJ_GOOFF)) {
+            printf("[GRAB] immature (lable=0x00), skip\r\n");
+            ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
+                       STRATEGY_NONE_STRATEGY);
+            return;
+        }
+
+        /* 成熟 (OBJ_RIPE) 或坏果 (OBJ_GOOFF)：继续对齐抓取 */
+        printf("[GRAB] %s%s, proceed to align\r\n",
+               (lable & OBJ_RIPE) ? "ripe" : "",
+               (lable & OBJ_GOOFF) ? "bad" : "");
+    } else {
+        /* 超时：可能 K230 忙，重试一次后继续 */
+        printf("[GRAB] TYPE timeout, proceed anyway\r\n");
+        g_fruit.lable = 0;
+        g_fruit.name[0] = '\0';
+    }
+
+    /* 进入视觉微调阶段 */
+    g_look_flush = true;
+    uint8_t cmd = K230_GET_DXDY;
+    xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+    g_state = G_DETECT_LOOK;
 }
 
 static void GrabDetectLook(void)
@@ -281,12 +333,9 @@ static void GrabLiftWait(void)
 
 static void GrabReleaseMove(void)
 {
-    // 移到释放点：从前方向后拉，抬到释放高度
-    float j1_ang = GetJoint(0)->read_angle();
-    float rx = 0.2f;
-    float ry = 0.0f; // 轻微偏移，避免碰撞
+    // 移到释放点
     ArmReqThen(G_RELEASE_WAIT,
-               rx, ry, 0.2f, DETECT_PITCH,
+               0.2f, 0.0f, 0.2f, DETECT_PITCH,
                STRATEGY_NONE_STRATEGY);
 }
 
@@ -296,14 +345,39 @@ static void GrabReleaseWait(void)
         GrabOpen();
         vTaskDelay(pdMS_TO_TICKS(400));
         g_state = G_DONE;
+        return;
+    }
+
+    /* arm 报错（如 IK 超限），清错继续走 DONE → VOICE_WAIT */
+    if (ArmGetError() != ARM_ERR_NONE) {
+        printf("[GRAB] release_wait arm error: %d, skip to done\r\n", ArmGetError());
+        ArmClearError();
+        GrabOpen();
+        g_state = G_DONE;
     }
 }
 
 static void GrabDone(void)
 {
-    // 回到安全位置
-    ArmReqThen(G_IDLE, 0.20f, 0.0f, SAFE_Z, 0.0f, STRATEGY_NONE_STRATEGY);
+    // 回到安全位置，然后等播报完成再通知
+    ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f, STRATEGY_NONE_STRATEGY);
     GrabOpen();
+}
+
+static void GrabVoiceWait(void)
+{
+    /* 机械臂到达目标位 且 播报完成 → 通知上层 */
+    if (IsArmFree() && Voice_IsAnnounceDone()) {
+        g_state = G_IDLE;
+        return;
+    }
+
+    /* 如果机械臂出错（如 IK 超限），清除错误后直接结束 */
+    if (ArmGetError() != ARM_ERR_NONE) {
+        printf("[GRAB] voice_wait arm error: %d, force idle\r\n", ArmGetError());
+        ArmClearError();
+        g_state = G_IDLE;
+    }
 }
 
 /* ===== 主任务 ===== */
@@ -342,12 +416,14 @@ void GrabACTask(void* param)
         case G_IDLE:           GrabIdle();          break;
         case G_DETECT_MOVE:    GrabDetectMove();    break;
         case G_DETECT_DESCEND: GrabDetectDescend(); break;
+        case G_GET_TYPE:      GrabGetType();       break;
         case G_DETECT_LOOK:    GrabDetectLook();    break;
         case G_GRAB_WAIT:      GrabWait();          break;
         case G_GRAB_LIFT_WAIT: GrabLiftWait();      break;
         case G_RELEASE_MOVE:   GrabReleaseMove();   break;
         case G_RELEASE_WAIT:   GrabReleaseWait();   break;
         case G_DONE:           GrabDone();          break;
+        case G_VOICE_WAIT:     GrabVoiceWait();     break;
         default:               g_state = G_IDLE;    break;
         }
         vTaskDelay(pdMS_TO_TICKS(20));

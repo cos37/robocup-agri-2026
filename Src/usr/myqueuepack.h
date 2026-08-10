@@ -116,6 +116,7 @@ extern QueueHandle_t tof_rx_queue;
 extern QueueHandle_t qr_position_queue;
 extern QueueHandle_t decision_queue;
 extern QueueHandle_t obj_type_queue;
+extern QueueHandle_t grab_c_voice_queue;
 
 #endif // !_MYQUEUE_PACK_H_
 

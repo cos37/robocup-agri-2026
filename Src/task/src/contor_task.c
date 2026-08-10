@@ -74,6 +74,7 @@ void vCanTxTask(void *pvParameters)
 
 void vArmSensorCollect(void*pvparmeters)
 {
+    
     for (;;)
     {
         ArmMatrixUpdate();

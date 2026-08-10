@@ -43,4 +43,57 @@ bool Voice_PlayFruit(VoiceClip fruit, uint8_t quantity);
 /* Queue a stop command. */
 bool Voice_Stop(void);
 
+/* ================================================================
+ * K230 水果播报接口
+ * ================================================================ */
+
+/**
+ * @brief K230 CMD2 水果名称字符串 -> VoiceClip
+ * @param name  ASCII 字符串: "tomato","lajiao","nangua","onion","apple","pear","bad"
+ * @return VoiceClip 枚举值，未匹配返回 0
+ */
+VoiceClip Voice_NameToClip(const char *name);
+
+/**
+ * @brief K230 CMD2 lable -> 成熟度 VoiceClip
+ * @param lable  OBJ_RIPE(0x80)/OBJ_GOOFF(0x40)/0x00
+ * @return VOICE_CLIP_MATURE / VOICE_CLIP_BAD / VOICE_CLIP_INMATURE / 0
+ */
+VoiceClip Voice_LabelToStateClip(uint8_t lable);
+
+/**
+ * @brief 创建水果播报任务
+ *
+ * 内部创建 grab_c_voice_queue 并启动消费者任务。
+ * 从队列收到 ObjMessage_t 后自动映射为语音片段播报：
+ *   "水果名" + "成熟/未成熟/坏果"
+ *
+ * @param priority  FreeRTOS 任务优先级
+ * @param stack     任务栈大小 (words)
+ */
+void Voice_CreateAnnounceTask(UBaseType_t priority, uint16_t stack);
+
+/* ================================================================
+ * DTM 播报完成轮询
+ * ================================================================ */
+
+/**
+ * @brief 启用 DTM 模块播放完成轮询
+ *
+ * 注册 UART5 接收中断回调，此后 Voice_AnnounceTask 在每次播报后
+ * 会通过 0x01 查询命令轮询 DTM 状态，确认播放完成才接收下一条。
+ *
+ * 必须在 Voice_StartTask / Voice_CreateAnnounceTask 之后调用。
+ */
+void Voice_EnablePolling(void);
+
+/**
+ * @brief 查询当前播报是否已完成（空闲状态）
+ * @return true  播报完成，可接收下一条
+ *         false 正在播报中
+ *
+ * 供 grab 服务等外部模块在结束状态机前确认播报已结束。
+ */
+bool Voice_IsAnnounceDone(void);
+
 #endif

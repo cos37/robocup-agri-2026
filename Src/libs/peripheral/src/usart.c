@@ -65,7 +65,8 @@ void MX_UART5_Init(void)
     Error_Handler();
   }
   /* USER CODE BEGIN UART5_Init 2 */
-
+  HAL_NVIC_SetPriority(UART5_IRQn, 7, 0); // 抢占优先级5，次优先级0（注意：必须符合FreeRTOS的优先级要求！）
+  HAL_NVIC_EnableIRQ(UART5_IRQn);
   /* USER CODE END UART5_Init 2 */
 
 }
@@ -477,6 +478,10 @@ void UART4_IRQHandler(void)
 void USART6_IRQHandler(void)
 {
   HAL_UART_IRQHandler(&huart6);
+}
+void UART5_IRQHandler(void)
+{
+  HAL_UART_IRQHandler(&huart5);
 }
 /**
  * @brief 提供串口的回调服务

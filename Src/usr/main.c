@@ -100,6 +100,9 @@ int main(void) {
     CreateGrabACTask(8, 512);
     K230CreateLSTask(5, 1024);
     K230CreateSendTask(5, 512); //提高优先级，以免拿不到CPU
+    Voice_CreateAnnounceTask(6,256);
+    Voice_EnablePolling();
+    CreateGrabCTask(7, 512);
     vTaskStartScheduler();      // 启动 FreeRTOS 调度器
   
     // 如果调度器启动成功，代码不会执行到这里
