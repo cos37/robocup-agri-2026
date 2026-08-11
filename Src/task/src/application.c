@@ -140,13 +140,13 @@ void AppIDLEFunc(void)
 
 void AppA(void)
 {
-    
+
     // while (!IsArmFree()) {
     //     vTaskDelay(pdMS_TO_TICKS(5000));
     // }
     for (int i = 0; i < 4; i++) {
         Navigation_Req(pA[i].x, pA[i].y, pA[i].yaw);
-        while (!NavigationISFree()) ;
+        NavigationWaitDone(portMAX_DELAY);  // 阻塞等导航完成
 
         float aim[2] = {0.0f, 0.32f};
         xQueueSend(grab_ac_req, &aim, pdMS_TO_TICKS(1));
@@ -162,9 +162,9 @@ void AppA(void)
 void AppB(void)
 {
     Navigation_Req(pA[4].x, pA[4].y, pA[4].yaw);
-    while (!NavigationISFree()) ;
+    NavigationWaitDone(portMAX_DELAY);
     Navigation_Req(pC[0].x, pC[0].y, pC[0].yaw);
-    while (!NavigationISFree());
+    NavigationWaitDone(portMAX_DELAY);
     AppS = APPSTATE_C;
 }
 
@@ -172,8 +172,7 @@ void AppC(void)
 {
     for (int i = 1; i < 12; i++) {
         Navigation_Req(pC[i].x, pC[i].y, pC[i].yaw);
-        while (!NavigationISFree());
-        while (!NavigationISFree()) ;
+        NavigationWaitDone(portMAX_DELAY);
         // GrabALeftRight(pC[i],1);
         // vTaskDelay(pdMS_TO_TICKS(1000));
         // GrabALeftRight(pC[i],-1);
