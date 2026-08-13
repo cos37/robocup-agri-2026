@@ -105,6 +105,19 @@ struct TofMessage_t{
 };
 
 
+/**
+ * @brief 抓取请求（统一 A/C 区）
+ *
+ * need_decision=0：直接抓（A区，不查决策）
+ * need_decision=1：拿到类型后查 decision_queue 决策，能抓才抓（C区）
+ */
+struct GrabReq_t
+{
+    float x;
+    float y;
+    uint8_t need_decision;
+};
+
 extern QueueHandle_t k230_message_rx_queue;
 extern QueueHandle_t k230_cmd_tx_queue;
 extern QueueHandle_t arm_target_queue;

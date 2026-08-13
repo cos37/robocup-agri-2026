@@ -12,17 +12,18 @@
 /* ===== 常量配置 ===== */
 #define DETECT_Z       0.10f    // 观察高度 (base 系)
 #define TEMP_Z         0.20f    // 临时高度 (base 系)
-#define GRAB_Z        0.05f    // 抓取高度
-#define RELEASE_Z      0.15f    // 释放高度
+#define GRAB_Z        0.07f    // 抓取高度
+#define RELEASE_Z      0.18f    // 释放高度
 #define DETECT_PITCH     1.0472f  // 观察/抓取姿态 (60°)
 #define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
-#define SAFE_Z         0.10f    // 安全高度
+#define SAFE_Z         0.18f    // 安全高度
 #define PIXEL_THRESH   100      // X方向像素对准阈值
 
 /* ===== 状态机 ===== */
 enum GrabState_e {
     G_IDLE = 0,
+    G_DECIDE,            // 拿到类型后查 decision_queue 决策（need_decision=1 时）
     G_DETECT_MOVE,       // 移动到临时高度 TEMP_Z
     G_DETECT_DESCEND,    // 下降到观察高度 DETECT_Z
     G_GET_TYPE,          // 查询水果种类和成熟度
@@ -51,8 +52,13 @@ static float   g_grab_xy[2]   = {0}; // 抓取时的目标 x,y
 static uint8_t g_no_detect_count = 0;   // 连续无检测计数
 static uint8_t g_pitch_adj_step = 0;    // pitch 调整步数 (0=未调整)
 static struct ObjMessage_t g_fruit;     // 暂存水果种类，供播报
+static uint8_t  g_need_decision = 0;    // 本次请求是否先查 decision_queue 决策
+static uint8_t  g_decide_retry  = 0;    // 决策重试计数
+static uint32_t g_voice_wait_enter = 0; // 进入 G_VOICE_WAIT 的时刻(ms)
 #define GRAB_MAX_RETRY 3
+#define DECIDE_RETRY_MAX 3               // 决策 NO_TARGET 重试上限
 #define NO_DETECT_THRESH  3              // 连续无检测阈值，触发 pitch 调整
+#define VOICE_WAIT_TIMEOUT_MS 10000      // 播报等待超时，超时终止播报
 
 /* ===== 辅助：发起运动 + 切状态 ===== */
 static inline void ArmReqThen(enum GrabState_e next,
@@ -70,11 +76,17 @@ static inline void ArmReqThen(enum GrabState_e next,
 static void GrabIdle(void)
 {
     // IDLE 时阻塞等待，不空转
-    if (xQueueReceive(grab_ac_req, &g_aim[0], portMAX_DELAY) != pdTRUE) {
+    struct GrabReq_t req;
+    if (xQueueReceive(grab_ac_req, &req, portMAX_DELAY) != pdTRUE) {
         return;
     }
 
-    printf("[GRAB] target: x=%.3f y=%.3f\r\n", g_aim[0], g_aim[1]);
+    g_aim[0] = req.x;
+    g_aim[1] = req.y;
+    g_need_decision = req.need_decision;
+
+    printf("[GRAB] target: x=%.3f y=%.3f decide=%u\r\n",
+           g_aim[0], g_aim[1], g_need_decision);
 
     // 限幅：太远拒绝，太近拉到 0.18m
     float r = sqrtf(g_aim[0]*g_aim[0] + g_aim[1]*g_aim[1]);
@@ -89,12 +101,74 @@ static void GrabIdle(void)
     g_l_xy = sqrtf(g_aim[0]*g_aim[0] + g_aim[1]*g_aim[1]);
     g_vision_retry = 0;
     g_grab_retry  = 0;
+    g_decide_retry = 0;
+    g_voice_wait_enter = 0;
     g_no_detect_count = 0;
     g_pitch_adj_step  = 0;
 
+    // 机械臂先延伸到目标上方；决策（是否抓）在拿到类型之后再判断
     ArmReqThen(G_DETECT_MOVE,
                g_aim[0], g_aim[1], TEMP_Z, GRAB_PITCH,
                STRATEGY_NONE_STRATEGY);
+}
+
+static void GrabDecide(void)
+{
+    struct DecisionMessage_t dec;
+
+    if (xQueueReceive(decision_queue, &dec, pdMS_TO_TICKS(3000)) != pdTRUE) {
+        printf("[GRAB] decision timeout, resend CMD5\r\n");
+        uint8_t cmd = K230_GET_DECISION;
+        xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+        return;
+    }
+
+    printf("[GRAB] decision: 0x%02X\r\n", dec.decision);
+
+    switch (dec.decision) {
+    case DECISION_GRAB:
+    case DECISION_BAD_GRAB:
+        /* 能抓 → 进入视觉微调（机械臂已在目标上方，类型已拿到） */
+        g_look_flush = true;
+        {
+            uint8_t cmd = K230_GET_DXDY;
+            xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+        }
+        g_state = G_DETECT_LOOK;
+        return;
+
+    case DECISION_IMMATURE:
+    case DECISION_WRONG_TYPE:
+    case DECISION_SKIP:
+    case DECISION_TASK_DONE:
+        printf("[GRAB] skip (0x%02X)\r\n", dec.decision);
+        g_state = G_IDLE;   // 回空闲，主循环会通知上层
+        return;
+
+    case DECISION_NO_TARGET:
+        if (++g_decide_retry >= DECIDE_RETRY_MAX) {
+            printf("[GRAB] NO_TARGET ×%d, give up\r\n", DECIDE_RETRY_MAX);
+            g_state = G_IDLE;
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(300));
+            uint8_t cmd = K230_GET_DECISION;
+            xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+        }
+        return;
+
+    case DECISION_QR_NOT_READY:
+        vTaskDelay(pdMS_TO_TICKS(200));
+        {
+            uint8_t cmd = K230_GET_DECISION;
+            xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+        }
+        return;
+
+    default:
+        printf("[GRAB] unknown decision 0x%02X, skip\r\n", dec.decision);
+        g_state = G_IDLE;
+        return;
+    }
 }
 
 static void GrabDetectMove(void)
@@ -181,11 +255,17 @@ static void GrabGetType(void)
         g_fruit.name[0] = '\0';
     }
 
-    /* 进入视觉微调阶段 */
-    g_look_flush = true;
-    uint8_t cmd = K230_GET_DXDY;
-    xQueueSend(k230_cmd_tx_queue, &cmd, 0);
-    g_state = G_DETECT_LOOK;
+    /* 拿到类型后：C区再问一次是否抓取，A区直接进入视觉微调 */
+    if (g_need_decision) {
+        uint8_t cmd = K230_GET_DECISION;
+        xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+        g_state = G_DECIDE;
+    } else {
+        g_look_flush = true;
+        uint8_t cmd = K230_GET_DXDY;
+        xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+        g_state = G_DETECT_LOOK;
+    }
 }
 
 static void GrabDetectLook(void)
@@ -366,8 +446,24 @@ static void GrabDone(void)
 
 static void GrabVoiceWait(void)
 {
+    uint32_t now = GetTick_ms();
+    if (g_voice_wait_enter == 0) {
+        g_voice_wait_enter = now;   // 首次进入记录起始时刻
+    }
+
     /* 机械臂到达目标位 且 播报完成 → 通知上层 */
     if (IsArmFree() && Voice_IsAnnounceDone()) {
+        g_voice_wait_enter = 0;
+        g_state = G_IDLE;
+        return;
+    }
+
+    /* 10s 超时保护：终止播报，强制结束，避免卡死 */
+    if (now - g_voice_wait_enter > VOICE_WAIT_TIMEOUT_MS) {
+        printf("[GRAB] voice_wait timeout %dms, stop announce\r\n",
+               VOICE_WAIT_TIMEOUT_MS);
+        Voice_Stop();
+        g_voice_wait_enter = 0;
         g_state = G_IDLE;
         return;
     }
@@ -376,6 +472,7 @@ static void GrabVoiceWait(void)
     if (ArmGetError() != ARM_ERR_NONE) {
         printf("[GRAB] voice_wait arm error: %d, force idle\r\n", ArmGetError());
         ArmClearError();
+        g_voice_wait_enter = 0;
         g_state = G_IDLE;
     }
 }
@@ -383,7 +480,7 @@ static void GrabVoiceWait(void)
 /* ===== 主任务 ===== */
 void GrabACTask(void* param)
 {
-    grab_ac_req = xQueueCreate(1, sizeof(float[2]));
+    grab_ac_req = xQueueCreate(1, sizeof(struct GrabReq_t));
     if (grab_ac_req == NULL) {
         while (1) {
             printf("[GRAB] queue create failed!\r\n");
@@ -414,6 +511,7 @@ void GrabACTask(void* param)
 
         switch (g_state) {
         case G_IDLE:           GrabIdle();          break;
+        case G_DECIDE:         GrabDecide();        break;
         case G_DETECT_MOVE:    GrabDetectMove();    break;
         case G_DETECT_DESCEND: GrabDetectDescend(); break;
         case G_GET_TYPE:      GrabGetType();       break;

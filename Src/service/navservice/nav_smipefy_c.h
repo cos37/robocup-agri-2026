@@ -3,12 +3,17 @@
 
 #include "nav_list.h"
 #include <stdbool.h>
+#include <stdint.h>
 
 /* 简化后的路点（导航只需知道 x/y） */
 typedef struct {
     float x;
     float y;
+    float yaw;
 } NavWaypoint_t;
+
+/* C区导航链表初始化（建立环形链表 + 当前节点），需在使用前调用一次 */
+void NavSimpefyInit(void);
 
 /**
  * @brief 找出环形链表里 start → end 的步数最小路径
@@ -49,5 +54,16 @@ int NavPlanPath(struct NavListItem *head,
 bool NavPathQueuePop(NavWaypoint_t *out);
 bool NavPathQueueIsEmpty(void);
 void NavPathQueueClear(void);
+
+/* ---- 水果 ↔ 导航点映射 ---- */
+
+struct NavListItem* NavGetHead(void);
+struct NavListItem* NavGetQRPoint(void);
+void NavSetCurrent(struct NavListItem* node);
+struct NavListItem* NavGetCurrent(void);
+void FuritMapping(uint8_t fruit_id, struct NavListItem** WayPoint1,
+                  struct NavListItem** WayPoint2);
+struct NavListItem* FuritSelectNearest(uint8_t fruit_id);
+struct NavListItem* NavLocateNearestNode(float x, float y);
 
 #endif

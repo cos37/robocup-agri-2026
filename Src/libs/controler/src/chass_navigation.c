@@ -278,7 +278,7 @@ static void Navigation_TALIGN_Func(void)
 
 /*------------------ 直线巡航状态 (MOVING) ------------------*/
 
-#define MOVE_LINEAR_SPEED    0.4f    // 巡航线速度 (m/s)
+#define MOVE_LINEAR_SPEED    0.3f    // 巡航线速度 (m/s)
 #define MOVE_ANGULAR_KP      1.5f    // 航向比例系数
 #define MOVE_ANGULAR_KD      0.1f    // 航向微分系数
 #define MOVE_ARRIVE_DIST     0.02f   // 到达判定距离 (m)

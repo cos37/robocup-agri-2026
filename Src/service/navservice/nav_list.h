@@ -7,13 +7,15 @@ struct NavListItem
 
     float y;
 
+    float yaw;
+
     struct NavListItem* next;
 
     struct NavListItem* prve;
 
 };
 
-#define NAV_NODE_INIT(x_val, y_val) { .x = (x_val), .y = (y_val), .next = NULL, .prev = NULL }
+#define NAV_NODE_INIT(x_val, y_val) { .x = (x_val), .y = (y_val), .yaw = 0.0f, .next = NULL, .prve = NULL }
 
 
 struct NavListItem* CreateNavListItemDynamic(void);

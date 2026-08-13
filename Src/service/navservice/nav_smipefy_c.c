@@ -8,6 +8,12 @@
 
 #include "nav_smipefy_c.h"
 #include <math.h>
+#include <stdio.h>
+#include <stdint.h>
+
+#ifndef PI
+#define PI 3.14159265f
+#endif
 
 /* ===================================================================
  * 环形链表节点定义（C区 8 个点 + temp + qr）
@@ -29,6 +35,9 @@ static struct NavListItem rightGruop[4] = {0};
 static struct NavListItem QR_Point = {0};
 static struct NavListItem TempNode  = {0};
 static struct NavListItem UpPoint[2] = {0};
+
+/* 当前小车所在链表节点（上次到达的路点） */
+static struct NavListItem* current_node = NULL;
 
 /**
  * @brief 简单C区导航初始化
@@ -60,18 +69,22 @@ void NavSimpefyInit(void)
         AddNavListItemTail(&head, p);
     }
 
-    /* 右侧抓取节点 (x = 1.95, 1.45, 0.95, 0.45) */
+    /* 右侧抓取节点 (x = 1.95, 1.45, 0.95, 0.45)，在下面一行 y=-2.61 */
     for (int i = 0; i < 4; i++) {
         p = &rightGruop[i];
         p->x = 2.45f - 0.5f * (i + 1);
-        p->y = -1.90f;
+        p->y = -2.61f;
         AddNavListItemTail(&head, p);
     }
 
-    /* QR 点 */
+    /* QR 点：扫二维码时朝向 -pi/2，其余路点统一朝向 0.0f */
     QR_Point.x = 0.0f;
     QR_Point.y = -2.61f;
+    QR_Point.yaw = -PI / 2.0f;
     AddNavListItemTail(&head, &QR_Point);
+
+    /* 初始当前位置为 TEMP */
+    current_node = &TempNode;
 }
 
 /* ===================================================================
@@ -91,13 +104,14 @@ static int nav_queue_head  = 0;
 static int nav_queue_tail  = 0;
 static int nav_queue_count = 0;
 
-static bool NavQueuePush(float x, float y)
+static bool NavQueuePush(float x, float y, float yaw)
 {
     if (nav_queue_count >= (int)NAV_PATH_QUEUE_LEN) {
         return false;
     }
     nav_path_queue[nav_queue_tail].x = x;
     nav_path_queue[nav_queue_tail].y = y;
+    nav_path_queue[nav_queue_tail].yaw = yaw;
     nav_queue_tail = (nav_queue_tail + 1) % NAV_PATH_QUEUE_LEN;
     nav_queue_count++;
     return true;
@@ -194,7 +208,7 @@ int NavSimplifyAndEnqueue(int path_count)
 
     /* 起点一定保留 */
     struct NavListItem *first = nav_path_nodes[0];
-    NavQueuePush(first->x, first->y);
+    NavQueuePush(first->x, first->y, first->yaw);
     int last_kept = 0;   /* 上一个保留节点在 nav_path_nodes 里的下标 */
 
     /* 中间节点：与前后两保留点不共线才保留 */
@@ -204,7 +218,7 @@ int NavSimplifyAndEnqueue(int path_count)
         struct NavListItem *c = nav_path_nodes[i + 1];
 
         if (fabsf(NavCross(a, b, c)) > COLLINEAR_EPS) {
-            NavQueuePush(b->x, b->y);
+            NavQueuePush(b->x, b->y, b->yaw);
             last_kept = i;
         }
         /* 共线则丢弃 b，last_kept 不变，继续用 a 和下一个 c 判断 */
@@ -212,7 +226,7 @@ int NavSimplifyAndEnqueue(int path_count)
 
     /* 终点一定保留 */
     struct NavListItem *last = nav_path_nodes[path_count - 1];
-    NavQueuePush(last->x, last->y);
+    NavQueuePush(last->x, last->y, last->yaw);
 
     return nav_queue_count;
 }
@@ -255,4 +269,143 @@ bool NavPathQueueIsEmpty(void)
 void NavPathQueueClear(void)
 {
     nav_queue_head = nav_queue_tail = nav_queue_count = 0;
+}
+
+/**
+ * @brief 取链表头哨兵节点（供 NavPlanPath 传入）
+ */
+struct NavListItem* NavGetHead(void)
+{
+    return &head;
+}
+
+/**
+ * @brief 水果编号 → 可抓取的导航点
+ *
+ * 中间的水果（5~8）左右两行都能抓，返回两个导航点；
+ * 两边的水果（1~4 左 / 9~12 右）只有一个导航点，WayPoint2 置 NULL。
+ * 调用方应先把 *WayPoint1 / *WayPoint2 初始化为 NULL。
+ */
+void FuritMapping(uint8_t fruit_id, struct NavListItem** WayPoint1, struct NavListItem** WayPoint2)
+{
+    if (fruit_id == 0) {
+        printf("no zero point \r\n");
+        return;
+    }
+    if (fruit_id > 12) {
+        printf("no such point \r\n");
+        return;
+    }
+
+    /* 水果在左边：只有左侧导航点 */
+    if (fruit_id <= 4) {
+        *WayPoint1 = &LeftGruop[4 - fruit_id];
+        *WayPoint2 = NULL;
+        return;
+    }
+
+    /* 水果在右边：只有右侧导航点 */
+    if (fruit_id >= 9) {
+        *WayPoint1 = &rightGruop[fruit_id - 9];
+        *WayPoint2 = NULL;
+        return;
+    }
+
+    /* 水果在中间（5~8）：左右两侧都能抓 */
+    {
+        uint8_t left_id  = 8 - fruit_id;
+        uint8_t right_id = fruit_id - 5;
+        *WayPoint1 = &LeftGruop[left_id];
+        *WayPoint2 = &rightGruop[right_id];
+        return;
+    }
+}
+
+/* ---- 当前节点跟踪（小车沿链表流动，记上次到达的路点） ---- */
+
+void NavSetCurrent(struct NavListItem* node)
+{
+    current_node = node;
+}
+
+struct NavListItem* NavGetCurrent(void)
+{
+    return current_node;
+}
+
+struct NavListItem* NavGetQRPoint(void)
+{
+    return &QR_Point;
+}
+
+/* 沿链表数 from→to 的最少步数（跳过 head 哨兵），不可达返回 -1 */
+static int NavCountSteps(struct NavListItem* from, struct NavListItem* to)
+{
+    if (from == NULL || to == NULL) return -1;
+    if (from == to) return 0;
+
+    int fwd = 0;
+    struct NavListItem* p = from;
+    while (p != to) {
+        p = p->next;
+        if (p == &head) continue;
+        fwd++;
+        if (fwd > (int)NAV_MAX_PATH_LEN) { fwd = -1; break; }
+    }
+
+    int bwd = 0;
+    p = from;
+    while (p != to) {
+        p = p->prve;
+        if (p == &head) continue;
+        bwd++;
+        if (bwd > (int)NAV_MAX_PATH_LEN) { bwd = -1; break; }
+    }
+
+    if (fwd < 0) return bwd;
+    if (bwd < 0) return fwd;
+    return (fwd <= bwd) ? fwd : bwd;
+}
+
+/**
+ * @brief 在 fruit_id 可达的导航点里，选沿链表步数更少的那个
+ * @return 最近导航点，无效返回 NULL
+ */
+struct NavListItem* FuritSelectNearest(uint8_t fruit_id)
+{
+    struct NavListItem* w1 = NULL;
+    struct NavListItem* w2 = NULL;
+    FuritMapping(fruit_id, &w1, &w2);
+
+    if (w1 == NULL) return w2;
+    if (w2 == NULL) return w1;
+
+    struct NavListItem* from = (current_node != NULL) ? current_node : &QR_Point;
+    int s1 = NavCountSteps(from, w1);
+    int s2 = NavCountSteps(from, w2);
+    return (s1 <= s2) ? w1 : w2;
+}
+
+/**
+ * @brief 备用：按欧氏距离找离 (x,y) 最近的链表节点（不含 head）。
+ *        当前节点跟踪丢失时，用它 + NavSetCurrent 恢复。
+ */
+struct NavListItem* NavLocateNearestNode(float x, float y)
+{
+    struct NavListItem* best = NULL;
+    float best_d2 = 0.0f;
+    int started = 0;
+
+    struct NavListItem* p = head.next;
+    while (p != &head) {
+        float dx = p->x - x, dy = p->y - y;
+        float d2 = dx * dx + dy * dy;
+        if (!started || d2 < best_d2) {
+            best = p;
+            best_d2 = d2;
+            started = 1;
+        }
+        p = p->next;
+    }
+    return best;
 }

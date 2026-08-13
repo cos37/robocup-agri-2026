@@ -8,6 +8,7 @@
 #include "grabservice.h"
 #include "voice.h"
 #include "k230.h"
+#include "nav_smipefy_c.h"
 // 类型定义放在最前面
 enum AppState {
     APPSTATE_IDLE = 0,
@@ -109,6 +110,8 @@ void AppInit(void)
     pC[9] = POSITION(0.95f, -2.61f,  -3.14f);
     pC[10] = POSITION(0.45f, -2.61f, -3.14f);
     pC[11] = POSITION(0.00f, -2.61f, -3.14f);
+
+    NavSimpefyInit();   // 初始化 C 区导航链表（环形链表 + 当前节点）
 }
 
 // 主任务循环
@@ -151,12 +154,12 @@ void AppA(void)
         Navigation_Req(pA[i].x, pA[i].y, pA[i].yaw);
         NavigationWaitDone(portMAX_DELAY);  // 阻塞等导航完成
 
-        float aim[2] = {0.0f, 0.32f};
-        xQueueSend(grab_ac_req, &aim, pdMS_TO_TICKS(1));
+        struct GrabReq_t req = {0.0f, 0.32f, 0};   // 直接抓（A区）
+        xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
         GrabNotifyWait(portMAX_DELAY);   // 阻塞等待抓取完成通知
 
-        aim[1] = -0.3f;
-        xQueueSend(grab_ac_req, &aim, pdMS_TO_TICKS(1));
+        req.y = -0.3f;
+        xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
         GrabNotifyWait(portMAX_DELAY);   // 阻塞等待抓取完成通知
     }
     AppS = APPSTATE_B;
@@ -166,8 +169,6 @@ void AppB(void)
 {
     Navigation_Req(pA[4].x, pA[4].y, pA[4].yaw);
     NavigationWaitDone(portMAX_DELAY);
-    Navigation_Req(pC[0].x, pC[0].y, pC[0].yaw);
-    NavigationWaitDone(portMAX_DELAY);
     AppS = APPSTATE_C;
 }
 
@@ -175,57 +176,111 @@ void AppC(void)
 {
     static uint8_t appCState = 0;
     static uint8_t nav_group[8] = {0};
+    static uint8_t nav_group_len = 0;
+    static struct QRPositionMessage_t qr_msg;
+    static TickType_t qr_start_tick = 0;
+    static int8_t base_dir = 1;
+    static uint32_t last_move_ms = 0;
+    static float base_ref_angle = 0.0f;
+
     switch (appCState)
     {
+        
     case 0:
-        //跑到二维码观测点
-        Navigation_Req(pC[11].x, pC[11].y, -PI/2);
+        // 跑到二维码观测点
+        Navigation_Req(pC[11].x, pC[11].y, -PI / 2);
         NavigationWaitDone(portMAX_DELAY);
+        NavSetCurrent(NavGetQRPoint());   // 到达 QR 点，记为当前节点
         appCState = 1;
         break;
+
     case 1:
-        //拍二维码，把机械臂移动到对应位置
-        ArmReq(0.25f,0.0f,0.25f,0.0f,STRATEGY_NONE_STRATEGY);
-        while(!IsArmFree())
-        {
+        // 机械臂让开相机视野（只做一次）
+        ArmReq(0.25f, 0.0f, 0.25f, 0.0f, STRATEGY_NONE_STRATEGY);
+        while (!IsArmFree()) {
             vTaskDelay(pdMS_TO_TICKS(30));
         }
-        uint8_t cmd = K230_GET_QR;
-        xQueueSend(k230_cmd_tx_queue,cmd,0);
-
-        if(xQueueReceive())
+        // 记录底座关节参考角与起始时间
+        base_ref_angle = GetJoint(0)->read_angle();
+        qr_start_tick = xTaskGetTickCount();
+        base_dir = 1;
+        last_move_ms = 0;
+        appCState = 2;
         break;
-    
+
     case 2:
+    {
+        // 发 K230_GET_QR 命令
+        uint8_t cmd = K230_GET_QR;
+        xQueueSend(k230_cmd_tx_queue, &cmd, pdMS_TO_TICKS(20));
 
+        uint32_t elapsed_ms = (uint32_t)((xTaskGetTickCount() - qr_start_tick) * portTICK_PERIOD_MS);
+
+        // 收二维码：20ms 超时，count>0 才算成功
+        if (xQueueReceive(qr_position_queue, &qr_msg, pdMS_TO_TICKS(20)) == pdTRUE && qr_msg.count > 0) {
+            appCState = 3;
+            break;
+        }
+
+        // 累计 10s 仍扫不到，放弃这次行为
+        if (elapsed_ms >= 10000) {
+            AppS = APPSTATE_IDLE;
+            appCState = 0;
+            break;
+        }
+
+        // 超时累计到 1s 后，每 1s 顺/逆时针转一下底座关节重新找角度
+        if (elapsed_ms >= 1000 && (elapsed_ms - last_move_ms) >= 1000) {
+            last_move_ms = elapsed_ms;
+            base_dir = (base_dir > 0) ? -1 : 1;
+
+            joint_t* base = GetJoint(0);
+            float new_j1 = base_ref_angle + 0.15f * base_dir;
+            if (new_j1 < base->joint_min) new_j1 = base->joint_min;
+            if (new_j1 > base->joint_max) new_j1 = base->joint_max;
+            base->write_angle(new_j1);
+        }
+        // 留在本状态，下一拍重发
         break;
+    }
+
+    case 3:
+        // 把二维码位置数据存进 nav_group
+        nav_group_len = (qr_msg.count < 8) ? qr_msg.count : 8;
+        for (uint8_t i = 0; i < nav_group_len; i++) {
+            nav_group[i] = qr_msg.positions[i];
+        }
+        appCState = 4;
+        break;
+
+    case 4:
+        // 逐个水果：选最近导航点 → 规划路径 → 导航 → 抓取
+        for (uint8_t k = 0; k < nav_group_len; k++) {
+            uint8_t fruit_id = nav_group[k];
+
+            // 取该水果可达、且沿链表步数最近的路点
+            struct NavListItem* w = FuritSelectNearest(fruit_id);
+            if (w == NULL) continue;
+
+            // 规划从当前节点到目标路点的最短路径，逐点导航
+            NavPlanPath(NavGetHead(), NavGetCurrent(), w);
+            NavWaypoint_t wp;
+            while (NavPathQueuePop(&wp)) {
+                Navigation_Req(wp.x, wp.y, wp.yaw);
+                NavigationWaitDone(portMAX_DELAY);
+            }
+            NavSetCurrent(w);   // 到达后更新当前节点
+
+            // 抓取（C区：先查 decision_queue 决策，能抓才抓）
+            struct GrabReq_t req = {0.0f, -0.28f, 1};
+            xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
+            GrabNotifyWait(portMAX_DELAY);
+        }
+        AppS = APPSTATE_IDLE;
+        appCState = 0;
+        break;
+
     default:
         break;
     }
-    for (int i = 1; i < 12; i++) {
-        Navigation_Req(pC[i].x, pC[i].y, pC[i].yaw);
-        NavigationWaitDone(portMAX_DELAY);
-        // GrabALeftRight(pC[i],1);
-        // vTaskDelay(pdMS_TO_TICKS(1000));
-        // GrabALeftRight(pC[i],-1);
-        // vTaskDelay(pdMS_TO_TICKS(1000));
-        float aim[2] = {0.0f, 0.3f};
-        // xQueueSend(grab_c_req_queue, &aim, pdMS_TO_TICKS(1));
-        // GrabCNotifyWait(portMAX_DELAY);   // C区: K230决策→抓取→完成
-
-        aim[1] = -0.28f;
-        xQueueSend(grab_c_req_queue, &aim, pdMS_TO_TICKS(1));
-        GrabCNotifyWait(portMAX_DELAY);
-        if(i != 5 && i!=6)
-        {
-            float aim[2] = {0.0f, 0.3f};
-            xQueueSend(grab_ac_req, &aim, pdMS_TO_TICKS(1));
-            GrabNotifyWait(portMAX_DELAY);   // 阻塞等待抓取完成通知
-
-            aim[1] = -0.28f;
-            xQueueSend(grab_ac_req, &aim, pdMS_TO_TICKS(1));
-            GrabNotifyWait(portMAX_DELAY);   // 阻塞等待抓取完成通知
-        }
-    }
-    AppS = APPSTATE_IDLE;
 }

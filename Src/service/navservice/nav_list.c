@@ -1,6 +1,7 @@
 #include "nav.h"
 #include "nav_list.h"
 #include <stdint.h>
+#include <stddef.h>
 
 #define MAX_NAV_LIST_ITEM 15
 static struct NavListItem SBNAVPOOL[MAX_NAV_LIST_ITEM] = {0};
@@ -19,9 +20,9 @@ struct NavListItem* CreateNavListItemDynamic(void)
         if(is_used[i] == 0)
         {
             is_used[i] = 1;
-            p = &&SBNAVPOOL[i];
+            p = &SBNAVPOOL[i];
             p->next = p;
-            p->prve = p;`
+            p->prve = p;
             return p;
 
         }
@@ -61,7 +62,8 @@ void InserveNodeBetween(struct NavListItem* pre,struct NavListItem* new,struct N
  */
 void AddNavListItemTail(struct NavListItem* phead,struct NavListItem* new)
 {
-    InserveNodeBetween(phead,new,phead->prve);
+    /* 尾插：插到当前尾节点(phead->prve)与头节点(phead)之间 */
+    InserveNodeBetween(phead->prve,new,phead);
 }
 
 /**
@@ -72,6 +74,7 @@ void AddNavListItemTail(struct NavListItem* phead,struct NavListItem* new)
  */
 void AddNavListItemHead(struct NavListItem* phead,struct NavListItem* new)
 {
-    InsertNodeBetween(phead->prev, new, phead);
+    /* 头插：插到头节点(phead)与首个节点(phead->next)之间 */
+    InserveNodeBetween(phead, new, phead->next);
 }
 

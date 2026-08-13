@@ -311,8 +311,8 @@ int SetGrabAim(int argc,char*argv[])
     }
     float x = atof(argv[1]);
     float y = atof(argv[2]);
-    float aim[2] = {x,y};
-    if(xQueueSend(grab_ac_req,&aim,pdMS_TO_TICKS(1))!=pdTRUE)
+    struct GrabReq_t req = {x, y, 0};   // 手动抓取默认直接抓
+    if(xQueueSend(grab_ac_req,&req,pdMS_TO_TICKS(1))!=pdTRUE)
     {
         printf("grab ac queue full \r\n");
         return -1;
