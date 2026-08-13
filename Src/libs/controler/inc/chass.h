@@ -41,4 +41,5 @@ void Chass_SetSpeed(float liner,float angler);
 uint8_t Navigation_Req(float aimX,float aimY,float yaw);
 bool NavigationISFree(void);
 void NavigationWaitDone(uint32_t timeout_ms);
+void ChassNavigationInit(void);
 #endif

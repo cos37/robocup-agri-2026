@@ -93,7 +93,7 @@ int main(void) {
     IMU_Init();
     Voice_StartTask(5, 256);     // asynchronous JQ8x00 playback service
     // Peripheral_Task_Create();     // 创建外设任务
-    // DisplayDebugTaskCreate();     // 创建显示调试任务
+    DisplayDebugTaskCreate();     // 创建显示调试任务
     xTaskCreate(vShellTask, "Shell", 512, NULL, 5, NULL);
     Create_ControrTask();
     CreateApplicationTask();

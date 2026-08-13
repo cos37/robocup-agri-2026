@@ -6,6 +6,8 @@
 #include "arm.h"
 #include <stdio.h>
 #include "grabservice.h"
+#include "voice.h"
+#include "k230.h"
 // 类型定义放在最前面
 enum AppState {
     APPSTATE_IDLE = 0,
@@ -144,6 +146,7 @@ void AppA(void)
     // while (!IsArmFree()) {
     //     vTaskDelay(pdMS_TO_TICKS(5000));
     // }
+    Voice_Play(VOICE_CLIP_TEAMINFOR);
     for (int i = 0; i < 4; i++) {
         Navigation_Req(pA[i].x, pA[i].y, pA[i].yaw);
         NavigationWaitDone(portMAX_DELAY);  // 阻塞等导航完成
@@ -170,6 +173,35 @@ void AppB(void)
 
 void AppC(void)
 {
+    static uint8_t appCState = 0;
+    static uint8_t nav_group[8] = {0};
+    switch (appCState)
+    {
+    case 0:
+        //跑到二维码观测点
+        Navigation_Req(pC[11].x, pC[11].y, -PI/2);
+        NavigationWaitDone(portMAX_DELAY);
+        appCState = 1;
+        break;
+    case 1:
+        //拍二维码，把机械臂移动到对应位置
+        ArmReq(0.25f,0.0f,0.25f,0.0f,STRATEGY_NONE_STRATEGY);
+        while(!IsArmFree())
+        {
+            vTaskDelay(pdMS_TO_TICKS(30));
+        }
+        uint8_t cmd = K230_GET_QR;
+        xQueueSend(k230_cmd_tx_queue,cmd,0);
+
+        if(xQueueReceive())
+        break;
+    
+    case 2:
+
+        break;
+    default:
+        break;
+    }
     for (int i = 1; i < 12; i++) {
         Navigation_Req(pC[i].x, pC[i].y, pC[i].yaw);
         NavigationWaitDone(portMAX_DELAY);
@@ -177,13 +209,13 @@ void AppC(void)
         // vTaskDelay(pdMS_TO_TICKS(1000));
         // GrabALeftRight(pC[i],-1);
         // vTaskDelay(pdMS_TO_TICKS(1000));
-        // float aim[2] = {0.0f, 0.3f};
+        float aim[2] = {0.0f, 0.3f};
         // xQueueSend(grab_c_req_queue, &aim, pdMS_TO_TICKS(1));
         // GrabCNotifyWait(portMAX_DELAY);   // C区: K230决策→抓取→完成
 
-        // aim[1] = -0.28f;
-        // xQueueSend(grab_c_req_queue, &aim, pdMS_TO_TICKS(1));
-        // GrabCNotifyWait(portMAX_DELAY);
+        aim[1] = -0.28f;
+        xQueueSend(grab_c_req_queue, &aim, pdMS_TO_TICKS(1));
+        GrabCNotifyWait(portMAX_DELAY);
         if(i != 5 && i!=6)
         {
             float aim[2] = {0.0f, 0.3f};
