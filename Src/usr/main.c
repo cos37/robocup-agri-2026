@@ -14,6 +14,7 @@
 #include "k230.h"
 #include "voice.h"
 #include "grabservice.h"
+#include "tof.h"
 
 void Error_Handler(void)
 {
@@ -102,6 +103,7 @@ int main(void) {
     K230CreateSendTask(5, 512); //提高优先级，以免拿不到CPU
     Voice_CreateAnnounceTask(6,256);
     Voice_EnablePolling();
+    TofCreateTask(5, 256);      // TOF200F 激光测距服务 (USART2)
     vTaskStartScheduler();      // 启动 FreeRTOS 调度器
   
     // 如果调度器启动成功，代码不会执行到这里
