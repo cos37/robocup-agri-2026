@@ -653,9 +653,13 @@ int TofReadCmd(int argc, char *argv[])
     if (count < 1 || count > 100) count = 1;
 
     for (int i = 0; i < count; i++) {
-        uint16_t d = TofGetDistance(id, 300);
+        uint16_t d = TofGetDistance(id, 500);
         if (d == TOF_DISTANCE_INVALID) {
-            printf("[%d] tof id=%d: no response/timeout\r\n", i, id);
+            if (g_tof_last_reply) {
+                printf("[%d] tof id=%d: out of range (no target)\r\n", i, id);
+            } else {
+                printf("[%d] tof id=%d: no response/timeout\r\n", i, id);
+            }
         } else {
             printf("[%d] tof id=%d: %d mm\r\n", i, id, d);
         }
@@ -669,6 +673,32 @@ SHELL_EXPORT_CMD(
     tof,
     TofReadCmd,
     "read TOF distance: tof <id> [count] (mm)"
+);
+
+/* 调试：查看 TOF 串口到底收没收到字节 */
+int TofDbgCmd(int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+
+    printf("TOF rx bytes=%u, valid frames=%u\r\n",
+           (unsigned)g_tof_rx_byte_cnt, (unsigned)g_tof_frame_cnt);
+
+    /* 按接收顺序打印最近 16 个原始字节 */
+    uint16_t start = g_tof_rx_byte_cnt & (TOF_RAW_LEN - 1);
+    printf("raw (old->new): ");
+    for (int i = 0; i < TOF_RAW_LEN; i++) {
+        printf("%02X ", g_tof_raw[(start + i) & (TOF_RAW_LEN - 1)]);
+    }
+    printf("\r\n");
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    tofdbg,
+    TofDbgCmd,
+    "show TOF raw rx bytes and frame/byte counters"
 );
 
 /* ================================================================

@@ -51,4 +51,13 @@ uint16_t TofGetDistance(uint8_t id, uint32_t timeout_ms);
  */
 uint16_t TOF_CRC(uint8_t *data, uint8_t len);
 
+/* ================================================================
+ * 调试统计（shell 里 `tofdbg` 查看，用于定位"没返回消息"卡在哪层）
+ * ================================================================ */
+#define TOF_RAW_LEN 16
+extern volatile uint16_t g_tof_rx_byte_cnt;   /* 中断收到的总字节数 */
+extern volatile uint16_t g_tof_frame_cnt;     /* 通过 CRC 校验的有效帧数 */
+extern volatile uint8_t  g_tof_raw[TOF_RAW_LEN]; /* 最近收到的原始字节(环形) */
+extern volatile uint8_t  g_tof_last_reply;    /* 1=上次收到应答(可能超量程), 0=超时无应答 */
+
 #endif

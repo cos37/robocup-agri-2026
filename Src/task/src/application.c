@@ -272,7 +272,20 @@ void AppC(void)
             NavSetCurrent(w);   // 到达后更新当前节点
 
             // 抓取（C区：先查 decision_queue 决策，能抓才抓）
-            struct GrabReq_t req = {0.0f, -0.28f, 1};
+            // 左右方向：
+            //   1~4 在 LeftGruop 左侧  → 往左抓 (+)
+            //   9~12 在 rightGruop 右边 → 往右抓 (-)
+            //   5~8 在中间：LeftGruop 往右抓 (-)，rightGruop 往左抓 (+)
+            float grab_y;
+            if (fruit_id <= 4) {
+                grab_y = 0.28f;                     // 往左
+            } else if (fruit_id >= 9) {
+                grab_y = -0.28f;                    // 往右
+            } else {
+                // 中间：w 在 rightGruop(y=-2.61)→往左(+)，在 LeftGruop(y=-1.90)→往右(-)
+                grab_y = (w->y < -2.0f) ? 0.28f : -0.28f;
+            }
+            struct GrabReq_t req = {0.0f, grab_y, 1};
             xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
             GrabNotifyWait(portMAX_DELAY);
         }

@@ -6,6 +6,12 @@
 QueueHandle_t tof_cmd_queue;   /* 外部给 id（从机地址），触发一次测距 */
 QueueHandle_t tof_rx_queue;    /* 应答 {id, distance} 从这里取出 */
 
+/* ---- 调试统计：定位"没返回消息"时卡在硬件层还是解析层 ---- */
+volatile uint16_t g_tof_rx_byte_cnt = 0;   /* 中断收到的总字节数 */
+volatile uint16_t g_tof_frame_cnt   = 0;   /* 通过 CRC 校验的有效帧数 */
+volatile uint8_t  g_tof_raw[TOF_RAW_LEN] = {0}; /* 最近收到的原始字节(环形) */
+volatile uint8_t  g_tof_last_reply = 0;    /* 1=上次收到应答(可能超量程), 0=超时无应答 */
+
 /**
  * @brief CRC校验规则为CRC-16/MODBUS X16+X15+X2+1
  *
@@ -51,6 +57,10 @@ static uint8_t tof_rx_crc[2];      /* 后 2 字节: CRCL CRCH */
 static void TofRxISR(void)
 {
     uint8_t b = tof_rx_byte;
+
+    /* 原始字节记账（供 shell 调试，看是否有字节到达） */
+    g_tof_raw[g_tof_rx_byte_cnt & (TOF_RAW_LEN - 1)] = b;
+    g_tof_rx_byte_cnt++;
 
     switch (tof_rx_state)
     {
@@ -107,6 +117,8 @@ static void TofRxISR(void)
             struct TofMessage_t msg;
             msg.id       = tof_rx_buf[0];
             msg.distance = (uint16_t)((tof_rx_buf[3] << 8) | tof_rx_buf[4]);
+
+            g_tof_frame_cnt++;
 
             BaseType_t xHPW = pdFALSE;
             xQueueSendFromISR(tof_rx_queue, &msg, &xHPW);
@@ -175,18 +187,30 @@ void TofCreateTask(UBaseType_t priority, uint16_t stack_size)
 uint16_t TofGetDistance(uint8_t id, uint32_t timeout_ms)
 {
     struct TofMessage_t msg;
+    const int max_attempts = 3;   /* 超时后最多重发 3 次 */
 
-    if (xQueueSend(tof_cmd_queue, &id, pdMS_TO_TICKS(1)) != pdTRUE) {
-        return TOF_DISTANCE_INVALID;
+    /* 严格串行：发一次 -> 等到应答或超时 -> 才发下一次。
+     * 重发也是等上一个 timeout 走完（超时=没等到应答）之后才发。 */
+    for (int attempt = 0; attempt < max_attempts; attempt++)
+    {
+        if (xQueueSend(tof_cmd_queue, &id, pdMS_TO_TICKS(1)) != pdTRUE) {
+            g_tof_last_reply = 0;
+            return TOF_DISTANCE_INVALID;
+        }
+
+        if (xQueueReceive(tof_rx_queue, &msg, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
+            continue;   /* 超时没应答，重发一次 */
+        }
+
+        if (msg.id != id) {
+            g_tof_last_reply = 0;
+            return TOF_DISTANCE_INVALID;
+        }
+
+        g_tof_last_reply = 1;
+        return msg.distance;    /* 可能是 0xFFFF = 超量程/无目标 */
     }
 
-    if (xQueueReceive(tof_rx_queue, &msg, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
-        return TOF_DISTANCE_INVALID;
-    }
-
-    if (msg.id != id) {
-        return TOF_DISTANCE_INVALID;
-    }
-
-    return msg.distance;
+    g_tof_last_reply = 0;
+    return TOF_DISTANCE_INVALID;
 }
