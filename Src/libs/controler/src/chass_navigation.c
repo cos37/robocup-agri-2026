@@ -3,13 +3,20 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
+#include "semphr.h"
+#include "myqueuepack.h"
 /*============================ 类型定义 ============================*/
 
 typedef enum {
     NAVIGATION_STATE_IDLE         = 0,  // 未接收到导航任务
     NAVIGATION_STATE_TARGET_ALIGN = 1,  // 车头对准目标方向
     NAVIGATION_STATE_MOVING       = 2,  // 导航巡航直线行走
-    NAVIGATION_STATE_ARRIVED      = 3   // 到达目的地，进行航向微调
+    NAVIGATION_STATE_ARRIVED      = 3,  // 到达目的地，进行航向微调
+    NAVIGATION_STATE_REVERSE_TARGET_ALIGN      = 4,  // 目标点在小车车尾处，使用倒车模式 
+    NAVIGATION_STATE_REVERSE_MOVING = 5 ,
 } Navigation_State_t;
 
 typedef struct {
@@ -17,6 +24,9 @@ typedef struct {
     float y;
     float yaw;
 } position_t;
+
+QueueHandle_t nav_req_queue;
+static SemaphoreHandle_t nav_done_sem = NULL;
 
 /*============================ 全局变量 ============================*/
 
@@ -30,14 +40,29 @@ static void Navigation_IDLE_Func(void);
 static void Navigation_TALIGN_Func(void);
 static void Navigation_MOVING_Func(void);
 static void Navigation_ARRIVED_Func(void);
+static void Navigation_Reverse_TARGET_ALIGN_Func(void);
+static void Navigation_Reverse_MOVING_Func(void);
 
 /*============================ 公共接口 ============================*/
+
+/**
+ * @brief Navigation初始化，队列初始化
+ * 
+ */
+void ChassNavigationInit(void)
+{
+    nav_req_queue = xQueueCreate(1, 3 * sizeof(float));
+    nav_done_sem = xSemaphoreCreateBinary();
+}
+
 
 /**
  * @brief 导航主控函数，由外部周期调用
  */
 void Chass_NavigationControl(void)
 {
+    Navigation_State_t prev_state = navigation_state;
+
     switch (navigation_state) {
         case NAVIGATION_STATE_IDLE:
             Navigation_IDLE_Func();
@@ -51,8 +76,20 @@ void Chass_NavigationControl(void)
         case NAVIGATION_STATE_ARRIVED:
             Navigation_ARRIVED_Func();
             break;
-        default:
+        case NAVIGATION_STATE_REVERSE_TARGET_ALIGN:
+            Navigation_Reverse_TARGET_ALIGN_Func();
             break;
+        case NAVIGATION_STATE_REVERSE_MOVING:
+            Navigation_Reverse_MOVING_Func();
+            break;
+        default:
+            Navigation_IDLE_Func();
+            break;
+    }
+
+    /* 从非 IDLE 回到 IDLE → 通知阻塞等待的 application */
+    if (prev_state != NAVIGATION_STATE_IDLE && navigation_state == NAVIGATION_STATE_IDLE) {
+        xSemaphoreGive(nav_done_sem);
     }
 }
 
@@ -65,18 +102,27 @@ void Chass_NavigationControl(void)
  */
 uint8_t Navigation_Req(float aimX, float aimY, float yaw)
 {
-    if (navigation_state == NAVIGATION_STATE_IDLE) {
-        target.x = aimX;
-        target.y = aimY;
-        target.yaw = yaw;
-        start.x = g_robot_pos.x;
-        start.y = g_robot_pos.y;
-        start.yaw = g_robot_pos.yaw;
-        navigation_state = NAVIGATION_STATE_TARGET_ALIGN;
-        return 0;
-    } else {
+    // if (navigation_state == NAVIGATION_STATE_IDLE) {
+    //     target.x = aimX;
+    //     target.y = aimY;
+    //     target.yaw = yaw;
+    //     start.x = g_robot_pos.x;
+    //     start.y = g_robot_pos.y;
+    //     start.yaw = g_robot_pos.yaw;
+    //     navigation_state = NAVIGATION_STATE_TARGET_ALIGN;
+    //     return 0;
+    // } else {
+    //     return -1;
+    // }
+    float aim[3] = {0};
+    aim[0] = aimX;
+    aim[1] = aimY;
+    aim[2] = yaw;
+    if (xQueueSend(nav_req_queue, &aim[0], pdMS_TO_TICKS(1)) != pdPASS) {
+        printf("[WARN] Nav queue full, send failed!\r\n");
         return -1;
     }
+    return 0;
 }
 
 /**
@@ -88,14 +134,61 @@ bool NavigationISFree(void)
     return (navigation_state == NAVIGATION_STATE_IDLE);
 }
 
+/**
+ * @brief 阻塞等待导航完成（不忙等，让出 CPU）
+ * @param timeout_ms  超时时间 (ms)，portMAX_DELAY = 无限等
+ */
+void NavigationWaitDone(uint32_t timeout_ms)
+{
+    if (nav_done_sem != NULL) {
+        xSemaphoreTake(nav_done_sem, pdMS_TO_TICKS(timeout_ms));
+    }
+}
+
 /*============================ 状态机函数 ============================*/
 
+/* ---- 倒车判定阈值：目标方向与车头夹角 > 120°（即车尾 ±60° 锥内）---- */
+#define REVERSE_ANGLE_THRESH  (2.0943951f)  /* 120° = 2*PI/3 */
+
 /**
- * @brief 空闲状态处理函数（无操作）
+ * @brief 空闲状态处理函数（等队列数据，判断正/倒车）
  */
 static void Navigation_IDLE_Func(void)
 {
-    // 不做任何事
+    float raw_msg[3] = {0};
+
+    if (xQueueReceive(nav_req_queue, &raw_msg[0], portMAX_DELAY) != pdTRUE) {
+        return;
+    }
+
+    target.x = raw_msg[0];
+    target.y = raw_msg[1];
+    target.yaw = raw_msg[2];
+
+    start.x = g_robot_pos.x;
+    start.y = g_robot_pos.y;
+    start.yaw = g_robot_pos.yaw;
+
+    /* 计算目标方向与车头夹角，决定正走还是倒车 */
+    float dx = target.x - start.x;
+    float dy = target.y - start.y;
+    float target_angle = atan2f(dy, dx);
+
+    float diff = target_angle - g_robot_pos.yaw;
+    if (diff > PI) {
+        diff -= TWO_PI;
+    } else if (diff < -PI) {
+        diff += TWO_PI;
+    }
+
+    if (fabsf(diff) > REVERSE_ANGLE_THRESH) {
+        /* 目标在车尾方向 → 倒车模式 */
+        printf("[NAV] reverse mode: diff=%.2f°\r\n", diff * 57.29578f);
+        navigation_state = NAVIGATION_STATE_REVERSE_TARGET_ALIGN;
+    } else {
+        /* 目标在车头方向 → 正常导航 */
+        navigation_state = NAVIGATION_STATE_TARGET_ALIGN;
+    }
 }
 
 /*------------------ 目标对准状态 (TARGET_ALIGN) ------------------*/
@@ -126,12 +219,11 @@ static void Navigation_TALIGN_Func(void)
     if (first) {
         float dx = target.x - start.x;
         float dy = target.y - start.y;
-        if (dx == 0.0f && dy == 0.0f &&g_robot_pos.yaw == 0.0f) {
+        if (dx == 0.0f && dy == 0.0f) {
             navigation_state = NAVIGATION_STATE_IDLE;
             return;
         }
         TalingYaw = atan2f(dy, dx);
-        // printf("aim %2.f \n",TalingYaw);
         last_time = HAL_GetTick();
         first = false;
     }
@@ -186,7 +278,7 @@ static void Navigation_TALIGN_Func(void)
 
 /*------------------ 直线巡航状态 (MOVING) ------------------*/
 
-#define MOVE_LINEAR_SPEED    0.4f    // 巡航线速度 (m/s)
+#define MOVE_LINEAR_SPEED    0.3f    // 巡航线速度 (m/s)
 #define MOVE_ANGULAR_KP      1.5f    // 航向比例系数
 #define MOVE_ANGULAR_KD      0.1f    // 航向微分系数
 #define MOVE_ARRIVE_DIST     0.02f   // 到达判定距离 (m)
@@ -329,6 +421,179 @@ static void Navigation_ARRIVED_Func(void)
     Chass_SetSpeed(0.0f, angular_speed);
 
     // 6. 更新状态
+    last_err = err;
+    last_time = now;
+}
+
+/*------------------ 倒车对准状态 (REVERSE_TARGET_ALIGN) ------------------*/
+
+/**
+ * @brief 倒车对准：旋转车体使车尾对准目标方向
+ *
+ * 与正向对准逻辑相同，只是目标航向 = 目标方向角 + PI，
+ * 这样车尾（yaw + PI）朝向目标，车头背对目标。
+ */
+static void Navigation_Reverse_TARGET_ALIGN_Func(void)
+{
+    static bool first = true;
+    static float TalingYaw = 0.0f;
+    static uint32_t last_time = 0;
+    static float last_err = 0.0f;
+    static Navigation_State_t last_state = NAVIGATION_STATE_IDLE;
+
+    /* 状态切换：重置 */
+    if (last_state != NAVIGATION_STATE_REVERSE_TARGET_ALIGN) {
+        first = true;
+        last_err = 0.0f;
+    }
+    last_state = NAVIGATION_STATE_REVERSE_TARGET_ALIGN;
+
+    /* 首次进入：计算倒车对准目标航向 */
+    if (first) {
+        float dx = target.x - start.x;
+        float dy = target.y - start.y;
+        if (dx == 0.0f && dy == 0.0f) {
+            navigation_state = NAVIGATION_STATE_IDLE;
+            return;
+        }
+        /* 车尾对准目标方向 = 目标方向角 + PI */
+        TalingYaw = atan2f(dy, dx) + PI;
+        if (TalingYaw > PI) {
+            TalingYaw -= TWO_PI;
+        }
+        printf("[NAV] reverse align: target_yaw=%.2f°\r\n", TalingYaw * 57.29578f);
+        last_time = HAL_GetTick();
+        first = false;
+    }
+
+    /* 角度误差（归一化到 [-PI, PI]） */
+    float err = TalingYaw - g_robot_pos.yaw;
+    if (err > PI) {
+        err -= TWO_PI;
+    } else if (err < -PI) {
+        err += TWO_PI;
+    }
+
+    /* 时间间隔 */
+    uint32_t now = HAL_GetTick();
+    float dt = (now - last_time) / 1000.0f;
+    if (dt <= 0.0f) dt = 0.001f;
+    else if (dt > 0.1f) dt = 0.01f;
+
+    /* 微分项 */
+    float derivative = (err - last_err) / dt;
+
+    /* 前馈项 */
+    float feedforward = 0.0f;
+    if (fabsf(err) > ALIGN_FF_THRESH) {
+        feedforward = (err > 0.0f) ? ALIGN_FF_BASE : -ALIGN_FF_BASE;
+    }
+
+    /* PD + 前馈 → 角速度 */
+    float angular_speed = ALIGN_KP * err + ALIGN_KD * derivative + feedforward;
+    if (angular_speed > MAX_ANGULAR) {
+        angular_speed = MAX_ANGULAR;
+    } else if (angular_speed < -MAX_ANGULAR) {
+        angular_speed = -MAX_ANGULAR;
+    }
+
+    Chass_SetSpeed(0.0f, angular_speed);
+
+    last_err = err;
+    last_time = now;
+
+    /* 对准完成 → 倒车巡航 */
+    if (fabsf(err) < ALIGN_ERR_THRESH) {
+        printf("[NAV] reverse aligned, start backing\r\n");
+        navigation_state = NAVIGATION_STATE_REVERSE_MOVING;
+        first = true;
+    }
+}
+
+/*------------------ 倒车巡航状态 (REVERSE_MOVING) ------------------*/
+
+#define REV_LINEAR_SPEED    0.25f    // 倒车线速度 (m/s)，比正向慢
+#define REV_ANGULAR_KP      1.5f     // 航向比例系数
+#define REV_ANGULAR_KD      0.1f     // 航向微分系数
+#define REV_ARRIVE_DIST     0.02f    // 到达判定距离 (m)
+#define REV_MIN_LINEAR      0.02f    // 最小线速度
+#define REV_MAX_ANGULAR     0.8f     // 最大角速度 (rad/s)
+
+/**
+ * @brief 倒车巡航：以负速度行驶，航向修正基于车尾方向
+ *
+ * 车尾方向 = yaw + PI，使其对准目标方向角，
+ * 等效于正向 MOVING 中将 current_yaw 替换为 (current_yaw + PI)。
+ */
+static void Navigation_Reverse_MOVING_Func(void)
+{
+    static uint32_t last_time = 0;
+    static float last_err = 0.0f;
+    static Navigation_State_t last_state = NAVIGATION_STATE_IDLE;
+
+    if (last_state != NAVIGATION_STATE_REVERSE_MOVING) {
+        last_err = 0.0f;
+        last_time = HAL_GetTick();
+    }
+    last_state = NAVIGATION_STATE_REVERSE_MOVING;
+
+    /* 1. 到目标点的向量及距离 */
+    float dx = target.x - g_robot_pos.x;
+    float dy = target.y - g_robot_pos.y;
+    float distance = sqrtf(dx * dx + dy * dy);
+
+    /* 2. 到达判断 → 最后航向微调 */
+    if (distance < REV_ARRIVE_DIST) {
+        navigation_state = NAVIGATION_STATE_ARRIVED;
+        Chass_SetSpeed(0.0f, 0.0f);
+        return;
+    }
+
+    /* 3. 目标方向角（视线角） */
+    float target_dir = atan2f(dy, dx);
+
+    /* 4. 航向误差（车尾 vs 目标方向） */
+    float rear_yaw = g_robot_pos.yaw + PI;
+    if (rear_yaw > PI) rear_yaw -= TWO_PI;
+    float err = target_dir - rear_yaw;
+    if (err > PI) {
+        err -= TWO_PI;
+    } else if (err < -PI) {
+        err += TWO_PI;
+    }
+
+    /* 5. 时间间隔 */
+    uint32_t now = HAL_GetTick();
+    float dt = (now - last_time) / 1000.0f;
+    if (dt <= 0.0f) dt = 0.001f;
+    else if (dt > 0.1f) dt = 0.01f;
+
+    /* 6. 微分项 */
+    float derivative = (err - last_err) / dt;
+
+    /* 7. PD 角速度 */
+    float angular_speed = REV_ANGULAR_KP * err + REV_ANGULAR_KD * derivative;
+    if (angular_speed > REV_MAX_ANGULAR) {
+        angular_speed = REV_MAX_ANGULAR;
+    } else if (angular_speed < -REV_MAX_ANGULAR) {
+        angular_speed = -REV_MAX_ANGULAR;
+    }
+
+    /* 8. 线速度（负值 = 倒车，带减速） */
+    float linear_speed = -REV_LINEAR_SPEED;
+    const float SLOW_DOWN_DIST = 0.2f;
+    float abs_speed = REV_LINEAR_SPEED;
+    if (distance < SLOW_DOWN_DIST) {
+        abs_speed = REV_LINEAR_SPEED * (distance / SLOW_DOWN_DIST);
+        if (abs_speed < REV_MIN_LINEAR) {
+            abs_speed = REV_MIN_LINEAR;
+        }
+    }
+    linear_speed = -abs_speed;
+
+    /* 9. 执行 */
+    Chass_SetSpeed(linear_speed, angular_speed);
+
     last_err = err;
     last_time = now;
 }

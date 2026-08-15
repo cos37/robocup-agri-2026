@@ -13,6 +13,8 @@
 #include "tim.h"
 #include "k230.h"
 #include "voice.h"
+#include "tof.h"
+#include "nav_smipefy_c.h"
 
 extern Shell shell;
 
@@ -311,8 +313,8 @@ int SetGrabAim(int argc,char*argv[])
     }
     float x = atof(argv[1]);
     float y = atof(argv[2]);
-    float aim[2] = {x,y};
-    if(xQueueSend(grab_ac_req,&aim,pdMS_TO_TICKS(1))!=pdTRUE)
+    struct GrabReq_t req = {x, y, 0};   // 手动抓取默认直接抓
+    if(xQueueSend(grab_ac_req,&req,pdMS_TO_TICKS(1))!=pdTRUE)
     {
         printf("grab ac queue full \r\n");
         return -1;
@@ -635,6 +637,180 @@ SHELL_EXPORT_CMD(
     "read K230 queue by cmd: k230q <1-5> (1=DXDY 2=TYPE 3=XYZ 4=QR 5=DECISION)"
 );
 
+/* ================================================================
+ * TOF200F 测距调试
+ * ================================================================ */
 
+int TofReadCmd(int argc, char *argv[])
+{
+    if (argc < 2) {
+        printf("Usage: tof <id> [count]\r\n");
+        return -1;
+    }
 
- 
+    uint8_t id = (uint8_t)atoi(argv[1]);
+    int count = (argc >= 3) ? atoi(argv[2]) : 1;
+    if (count < 1 || count > 100) count = 1;
+
+    for (int i = 0; i < count; i++) {
+        uint16_t d = TofGetDistance(id, 500);
+        if (d == TOF_DISTANCE_INVALID) {
+            if (g_tof_last_reply) {
+                printf("[%d] tof id=%d: out of range (no target)\r\n", i, id);
+            } else {
+                printf("[%d] tof id=%d: no response/timeout\r\n", i, id);
+            }
+        } else {
+            printf("[%d] tof id=%d: %d mm\r\n", i, id, d);
+        }
+        if (count > 1) vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    tof,
+    TofReadCmd,
+    "read TOF distance: tof <id> [count] (mm)"
+);
+
+/* 调试：查看 TOF 串口到底收没收到字节 */
+int TofDbgCmd(int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+
+    printf("TOF rx bytes=%u, valid frames=%u\r\n",
+           (unsigned)g_tof_rx_byte_cnt, (unsigned)g_tof_frame_cnt);
+
+    /* 按接收顺序打印最近 16 个原始字节 */
+    uint16_t start = g_tof_rx_byte_cnt & (TOF_RAW_LEN - 1);
+    printf("raw (old->new): ");
+    for (int i = 0; i < TOF_RAW_LEN; i++) {
+        printf("%02X ", g_tof_raw[(start + i) & (TOF_RAW_LEN - 1)]);
+    }
+    printf("\r\n");
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    tofdbg,
+    TofDbgCmd,
+    "show TOF raw rx bytes and frame/byte counters"
+);
+
+/* ================================================================
+ * C区导航链表 / 路径规划调试
+ * ================================================================ */
+
+int NavListCmd(int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+
+    struct NavListItem *head = NavGetHead();
+    struct NavListItem *cur  = NavGetCurrent();
+    struct NavListItem *qr   = NavGetQRPoint();
+
+    if (head == NULL || head->next == NULL || head->next == head) {
+        printf("nav list empty (NavSimpefyInit not run?)\r\n");
+        return -1;
+    }
+
+    printf("C区导航链表:\r\n");
+    int idx = 0;
+    struct NavListItem *p = head->next;
+    while (p != head) {
+        printf("  [%2d] x=%.3f y=%.3f yaw=%.2f", idx, p->x, p->y, p->yaw);
+        if (p == cur) printf("  <-- current");
+        if (p == qr)  printf("  <-- QR");
+        printf("\r\n");
+        p = p->next;
+        idx++;
+    }
+    printf("total %d nodes\r\n", idx);
+    return 0;
+}
+
+int NavPathCmd(int argc, char *argv[])
+{
+    if (argc < 2) {
+        printf("Usage: navpath <fruit_id 1-12>\r\n");
+        return -1;
+    }
+
+    uint8_t fruit_id = (uint8_t)atoi(argv[1]);
+    if (fruit_id < 1 || fruit_id > 12) {
+        printf("fruit_id must be 1-12\r\n");
+        return -1;
+    }
+
+    struct NavListItem *w = FuritSelectNearest(fruit_id);
+    if (w == NULL) {
+        printf("no waypoint for fruit %d\r\n", fruit_id);
+        return -1;
+    }
+
+    printf("fruit %d -> waypoint x=%.3f y=%.3f\r\n", fruit_id, w->x, w->y);
+
+    struct NavListItem *start = NavGetCurrent();
+    if (start == NULL) {
+        printf("current node is NULL\r\n");
+        return -1;
+    }
+
+    int n = NavPlanPath(NavGetHead(), start, w);
+    printf("planned %d waypoints:\r\n", n);
+
+    NavWaypoint_t wp;
+    int i = 0;
+    while (NavPathQueuePop(&wp)) {
+        printf("  [%2d] x=%.3f y=%.3f yaw=%.2f\r\n", i++, wp.x, wp.y, wp.yaw);
+    }
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    navlist,
+    NavListCmd,
+    "print C区 navigation linked list"
+);
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    navpath,
+    NavPathCmd,
+    "plan & print path to fruit: navpath <fruit_id 1-12>"
+);
+
+/* ================================================================
+ * C区决策抓取（need_decision=1）
+ * ================================================================ */
+
+int SetGrabAimDecision(int argc, char *argv[])
+{
+    if (argc < 3) {
+        printf("Usage: grab_c <x> <y>\r\n");
+        return -1;
+    }
+
+    float x = atof(argv[1]);
+    float y = atof(argv[2]);
+    struct GrabReq_t req = {x, y, 1};   /* need_decision=1：走 C区决策流程 */
+    if (xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1)) != pdTRUE) {
+        printf("grab ac queue full\r\n");
+        return -1;
+    }
+    printf("send C区 decision grab req (%.2f, %.2f)\r\n", x, y);
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    grab_c,
+    SetGrabAimDecision,
+    "send C区 decision grab: grab_c <x> <y> (need_decision=1)"
+);

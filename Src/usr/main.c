@@ -14,6 +14,7 @@
 #include "k230.h"
 #include "voice.h"
 #include "grabservice.h"
+#include "tof.h"
 
 void Error_Handler(void)
 {
@@ -93,7 +94,7 @@ int main(void) {
     IMU_Init();
     Voice_StartTask(5, 256);     // asynchronous JQ8x00 playback service
     // Peripheral_Task_Create();     // 创建外设任务
-    // DisplayDebugTaskCreate();     // 创建显示调试任务
+    DisplayDebugTaskCreate();     // 创建显示调试任务
     xTaskCreate(vShellTask, "Shell", 512, NULL, 5, NULL);
     Create_ControrTask();
     CreateApplicationTask();
@@ -102,7 +103,7 @@ int main(void) {
     K230CreateSendTask(5, 512); //提高优先级，以免拿不到CPU
     Voice_CreateAnnounceTask(6,256);
     Voice_EnablePolling();
-    CreateGrabCTask(7, 512);
+    TofCreateTask(5, 256);      // TOF200F 激光测距服务 (USART2)
     vTaskStartScheduler();      // 启动 FreeRTOS 调度器
   
     // 如果调度器启动成功，代码不会执行到这里

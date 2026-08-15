@@ -18,6 +18,7 @@ srcDirs:
   - Src/libs/arm/src
   - Src/libs/voice/src
   - Src/service/grabservice
+  - Src/service/navservice
 virtualFolder:
   name: <virtual_root>
   files: []
@@ -50,6 +51,7 @@ targets:
         - Src/libs/arm/inc
         - Src/libs/voice/inc
         - Src/service/grabservice
+        - Src/service/navservice
       libList: []
     excludeList: []
     settings:

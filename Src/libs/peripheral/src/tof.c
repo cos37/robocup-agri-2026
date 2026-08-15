@@ -1,52 +1,216 @@
-// #include "tof.h"
+#include "tof.h"
+#include "stm32f4xx_hal.h"
 
-// #define MAX_TOF_POOL 4
-// QueueHandle_t tof_cmd_queue;
-// QueueHandle_t tof_rx_queue;
+#define MAX_TOF_POOL 4
 
-// /**
-//  * @brief CRC校验规则为CRC-16/MODBUS X16+X15+X2+1
-//  * 
-//  * @param uint8_t* date
-//  * @param uint8_t len 
-//  * @return uint16_t 
-//  */
-// uint16_t TOF_CRC(uint8_t* date, uint8_t len)
-// {
-//     uint16_t crc = 0xFFFF;
-//     for (uint8_t i = 0; i < len; i++)
-//     {
-//         crc ^= date[i];
-//         for (uint8_t j = 0; j < 8; j++)
-//         {
-//             if (crc & 0x0001)
-//             {
-//                 crc >>= 1;
-//                 crc ^= 0xA001;
-//             }
-//             else
-//             {
-//                 crc >>= 1;
-//             }
-//         }
-//     }
-//     return crc;
-// }
+QueueHandle_t tof_cmd_queue;   /* 外部给 id（从机地址），触发一次测距 */
+QueueHandle_t tof_rx_queue;    /* 应答 {id, distance} 从这里取出 */
 
+/* ---- 调试统计：定位"没返回消息"时卡在硬件层还是解析层 ---- */
+volatile uint16_t g_tof_rx_byte_cnt = 0;   /* 中断收到的总字节数 */
+volatile uint16_t g_tof_frame_cnt   = 0;   /* 通过 CRC 校验的有效帧数 */
+volatile uint8_t  g_tof_raw[TOF_RAW_LEN] = {0}; /* 最近收到的原始字节(环形) */
+volatile uint8_t  g_tof_last_reply = 0;    /* 1=上次收到应答(可能超量程), 0=超时无应答 */
 
+/**
+ * @brief CRC校验规则为CRC-16/MODBUS X16+X15+X2+1
+ *
+ * @param uint8_t* date
+ * @param uint8_t len
+ * @return uint16_t
+ */
+uint16_t TOF_CRC(uint8_t* date, uint8_t len)
+{
+    uint16_t crc = 0xFFFF;
+    for (uint8_t i = 0; i < len; i++)
+    {
+        crc ^= date[i];
+        for (uint8_t j = 0; j < 8; j++)
+        {
+            if (crc & 0x0001)
+            {
+                crc >>= 1;
+                crc ^= 0xA001;
+            }
+            else
+            {
+                crc >>= 1;
+            }
+        }
+    }
+    return crc;
+}
 
+/* ================================================================
+ * Modbus-RTU 接收状态机（串口中断内运行）
+ *
+ * 读距离应答固定 7 字节：
+ *   [addr][0x03][0x02][DH][DL][CRCL][CRCH]
+ *
+ * 帧无头尾定界符，靠 "addr 0x03 0x02" 重新对齐；CRC 校验通过才算一帧。
+ * ================================================================ */
+static uint8_t tof_rx_byte;        /* HAL_UART_Receive_IT 单字节目标 */
+static uint8_t tof_rx_state = 0;   /* 0=addr 1=func 2=len 3=DH 4=DL 5=CRCL 6=CRCH */
+static uint8_t tof_rx_buf[5];      /* 前 5 字节: addr func len DH DL */
+static uint8_t tof_rx_crc[2];      /* 后 2 字节: CRCL CRCH */
 
-// void TofTask(void* parm)
-// {
-//     tof_cmd_queue = xQueueCreate(4,sizeof(uint8_t id));
-//     tof_rx_queue = xQueueCreate(4,sizeof (struct TofMessage_t)));
-//     static uint8_t tof_state = 0;
-//     for(;;)
-//     {
-//         if(xQueueReceive(tof_cmd_queue,&tof_state,portMAX_DELAY)==pdTRUE)
-//         {
-            
-//         }
-//     }
-// }
+static void TofRxISR(void)
+{
+    uint8_t b = tof_rx_byte;
 
+    /* 原始字节记账（供 shell 调试，看是否有字节到达） */
+    g_tof_raw[g_tof_rx_byte_cnt & (TOF_RAW_LEN - 1)] = b;
+    g_tof_rx_byte_cnt++;
+
+    switch (tof_rx_state)
+    {
+    case 0: /* 等从机地址 */
+        tof_rx_buf[0] = b;
+        tof_rx_state = 1;
+        break;
+
+    case 1: /* 等功能码 0x03 */
+        if (b == TOF_FUNC_READ) {
+            tof_rx_buf[1] = b;
+            tof_rx_state = 2;
+        } else {
+            /* 不是读应答，把当前字节当下一帧地址重新对齐 */
+            tof_rx_buf[0] = b;
+            tof_rx_state = 1;
+        }
+        break;
+
+    case 2: /* 等字节数 0x02（读 1 个寄存器） */
+        if (b == 0x02) {
+            tof_rx_buf[2] = b;
+            tof_rx_state = 3;
+        } else {
+            tof_rx_buf[0] = b;
+            tof_rx_state = 1;
+        }
+        break;
+
+    case 3: /* 数据高字节 DH */
+        tof_rx_buf[3] = b;
+        tof_rx_state = 4;
+        break;
+
+    case 4: /* 数据低字节 DL */
+        tof_rx_buf[4] = b;
+        tof_rx_state = 5;
+        break;
+
+    case 5: /* CRC 低字节 */
+        tof_rx_crc[0] = b;
+        tof_rx_state = 6;
+        break;
+
+    case 6: /* CRC 高字节 -> 校验并投递 */
+    default:
+    {
+        tof_rx_crc[1] = b;
+
+        uint16_t crc_calc = TOF_CRC(tof_rx_buf, 5);
+        uint16_t crc_recv = (uint16_t)(tof_rx_crc[0] | (tof_rx_crc[1] << 8));
+
+        if (crc_calc == crc_recv) {
+            struct TofMessage_t msg;
+            msg.id       = tof_rx_buf[0];
+            msg.distance = (uint16_t)((tof_rx_buf[3] << 8) | tof_rx_buf[4]);
+
+            g_tof_frame_cnt++;
+
+            BaseType_t xHPW = pdFALSE;
+            xQueueSendFromISR(tof_rx_queue, &msg, &xHPW);
+            portYIELD_FROM_ISR(xHPW);
+        }
+        tof_rx_state = 0;
+        break;
+    }
+    }
+
+    HAL_UART_Receive_IT(&TOF_HUART, &tof_rx_byte, 1);
+}
+
+/**
+ * @brief 发送读距离命令
+ */
+static void TofSendReadCmd(uint8_t id)
+{
+    uint8_t frame[8];
+    uint16_t crc;
+
+    frame[0] = id;               /* 从机地址 */
+    frame[1] = TOF_FUNC_READ;    /* 功能码：读寄存器 */
+    frame[2] = (uint8_t)(TOF_REG_DISTANCE >> 8);   /* 寄存器地址高 */
+    frame[3] = (uint8_t)(TOF_REG_DISTANCE & 0xFF); /* 寄存器地址低 */
+    frame[4] = 0x00;             /* 寄存器数量高 */
+    frame[5] = 0x01;             /* 寄存器数量低（读 1 个） */
+
+    crc = TOF_CRC(frame, 6);
+    frame[6] = (uint8_t)(crc & 0xFF);   /* CRC 低字节在前 */
+    frame[7] = (uint8_t)(crc >> 8);     /* CRC 高字节在后 */
+
+    HAL_UART_Transmit(&TOF_HUART, frame, 8, HAL_MAX_DELAY);
+}
+
+/**
+ * @brief TOF 测距服务任务
+ */
+static void TofTask(void* parm)
+{
+    (void)parm;
+
+    tof_cmd_queue = xQueueCreate(MAX_TOF_POOL, sizeof(uint8_t));
+    tof_rx_queue  = xQueueCreate(MAX_TOF_POOL, sizeof(struct TofMessage_t));
+    configASSERT(tof_cmd_queue != NULL);
+    configASSERT(tof_rx_queue != NULL);
+
+    USART_EnableUARTx_RXIT_CB(&TOF_HUART, TofRxISR);
+    HAL_UART_Receive_IT(&TOF_HUART, &tof_rx_byte, 1);
+
+    uint8_t id;
+    for (;;)
+    {
+        if (xQueueReceive(tof_cmd_queue, &id, portMAX_DELAY) == pdTRUE)
+        {
+            TofSendReadCmd(id);
+        }
+    }
+}
+
+void TofCreateTask(UBaseType_t priority, uint16_t stack_size)
+{
+    xTaskCreate(TofTask, "Tof", stack_size, NULL, priority, NULL);
+}
+
+uint16_t TofGetDistance(uint8_t id, uint32_t timeout_ms)
+{
+    struct TofMessage_t msg;
+    const int max_attempts = 3;   /* 超时后最多重发 3 次 */
+
+    /* 严格串行：发一次 -> 等到应答或超时 -> 才发下一次。
+     * 重发也是等上一个 timeout 走完（超时=没等到应答）之后才发。 */
+    for (int attempt = 0; attempt < max_attempts; attempt++)
+    {
+        if (xQueueSend(tof_cmd_queue, &id, pdMS_TO_TICKS(1)) != pdTRUE) {
+            g_tof_last_reply = 0;
+            return TOF_DISTANCE_INVALID;
+        }
+
+        if (xQueueReceive(tof_rx_queue, &msg, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
+            continue;   /* 超时没应答，重发一次 */
+        }
+
+        if (msg.id != id) {
+            g_tof_last_reply = 0;
+            return TOF_DISTANCE_INVALID;
+        }
+
+        g_tof_last_reply = 1;
+        return msg.distance;    /* 可能是 0xFFFF = 超量程/无目标 */
+    }
+
+    g_tof_last_reply = 0;
+    return TOF_DISTANCE_INVALID;
+}

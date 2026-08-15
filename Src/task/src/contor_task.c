@@ -48,7 +48,7 @@ void Sensor_CollectTask(void* parameters)
 
 void Chass_NavigationTask(void* parameters)
 {
-    
+    ChassNavigationInit();
     
     for (;;)
     {
