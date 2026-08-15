@@ -185,7 +185,7 @@ int Emm42_Motor_ControlPosition(Emm42_Motor_t *motor, uint8_t dir, uint16_t spee
     tx_buf[7] = (uint8_t)((pulses >> 8) & 0xFF);
     tx_buf[8] = (uint8_t)(pulses & 0xFF);
     
-    tx_buf[9] = pos_mode; // 0x01相对位置，0x00绝对位置
+    tx_buf[9] = pos_mode; // 0x01绝对位置，0x00相对位置
     tx_buf[10] = 0x00;     // 立即生效
     tx_buf[11] = 0x6B;
     

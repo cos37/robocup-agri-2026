@@ -70,9 +70,9 @@ void ArmFKInit(void)
     SetDHParams(dummpy_j34, dh);
     dh = (ModefiedDHParam){0.23473f, 0, 0.0f, -M_PI_2}; // j4 关节节点
     SetDHParams(j4, dh);
-    dh = (ModefiedDHParam){0.072f, 0, 0, M_PI_2}; // dummpy_link1 (工具 L_tool≈0.16)
+    dh = (ModefiedDHParam){0.189f, 0, 0, M_PI_2}; // dummpy_link1 (工具 L_tool≈0.21)
     SetDHParams(dummpy_link1, dh);
-    dh = (ModefiedDHParam){0.13822f, 0, 0, 0}; // e_grab
+    dh = (ModefiedDHParam){0.053f, 0, 0, 0}; // e_grab
     SetDHParams(e_grab, dh);
 
     //获取对应关节句柄
@@ -181,9 +181,9 @@ int ArmIK(float x, float y, float z, float pitch,
     // ---------- 固定几何参数 ----------
     const float L1 = 0.15f;                // 大臂长度
     const float L2 = 0.239996f;            // 等效小臂长度（J3→J4轴心）
-    const float L_tool = 0.16076f;        // 工具长度（J4轴心→末端）
+    const float L_tool = 0.1963f;        // 工具长度（J4轴心→末端）
     const float offset_L = 0.209874f;      // L型拐角偏置角
-    const float offset_tool = 0.480234f;   // 工具安装偏置角
+    const float offset_tool = 0.2734f;   // 工具安装偏置角
     const float SHOULDER_Z = 0.215f;       // 肩关节在 base 坐标系中的 Z (j1.d)
     const float PI = 3.1415926535f;
 
@@ -284,9 +284,9 @@ void ArmFK_Geom(float angle1, float angle2, float angle3, float angle4,
 {
     const float L1 = 0.15f;
     const float L2 = 0.239996f;
-    const float L_tool = 0.16076f;
+    const float L_tool = 0.1963f;
     const float offset_L = 0.209874f;
-    const float offset_tool = 0.480234f;
+    const float offset_tool = 0.2734;
     const float SHOULDER_Z = 0.215f;
 
     // 物理角 → 虚拟角（与 IK 中的逆变换对应）

@@ -419,17 +419,28 @@ void CAN_TxProcessQueue(CAN_HandleTypeDef *hcan)
     CAN_TxMsgTypeDef msg;
     uint32_t txMailbox;
 
-    while (HAL_CAN_GetTxMailboxesFreeLevel(hcan) > 0)
+    /*
+     * 三个邮箱全部空闲时才发送下一帧。
+     * 保证总线上始终只有一帧待发送，避免多帧电机命令
+     * 因扩展 ID 仲裁而发生顺序重排。
+     */
+    if (HAL_CAN_GetTxMailboxesFreeLevel(hcan) != 3)
     {
-        if (CAN_TxPop(hcan, &msg) != 0)
-        {
-            break;  // 该通道队列空了
-        }
+        return;
+    }
 
-        if (HAL_CAN_AddTxMessage(hcan, &msg.Header, msg.Data, &txMailbox) != HAL_OK)
-        {
-            break;
-        }
+    if (CAN_TxPop(hcan, &msg) != 0)
+    {
+        return;
+    }
+
+    if (HAL_CAN_AddTxMessage(
+            hcan,
+            &msg.Header,
+            msg.Data,
+            &txMailbox) != HAL_OK)
+    {
+        printf("CAN tx failed\r\n");
     }
 }
 

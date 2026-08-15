@@ -10,15 +10,15 @@
 #include "voice.h"
 
 /* ===== 常量配置 ===== */
-#define DETECT_Z       0.10f    // 观察高度 (base 系)
-#define TEMP_Z         0.20f    // 临时高度 (base 系)
-#define GRAB_Z        0.07f    // 抓取高度
-#define RELEASE_Z      0.18f    // 释放高度
-#define DETECT_PITCH     1.0472f  // 观察/抓取姿态 (60°)
-#define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
-#define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
-#define SAFE_Z         0.18f    // 安全高度
-#define PIXEL_THRESH   100      // X方向像素对准阈值
+#define DETECT_Z         0.13f     // 观察高度 (base 系)
+#define TEMP_Z           0.20f     // 临时高度 (base 系)
+#define GRAB_Z           0.07f     // 抓取高度
+#define RELEASE_Z        0.25f     // 释放高度
+#define DETECT_PITCH     0.7850f   // 观察/抓取姿态 (45°)
+#define GRAB_PITCH       0.0f      // 抓取姿态 (水平)
+#define APPROACH_DIST    0.12f     // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
+#define SAFE_Z           0.18f     // 安全高度
+#define PIXEL_THRESH     100       // X方向像素对准阈值
 
 /* ===== 状态机 ===== */
 enum GrabState_e {
@@ -43,12 +43,12 @@ QueueHandle_t grab_ac_req;
 SemaphoreHandle_t g_grab_done_sem = NULL;
 
 static enum GrabState_e g_state = G_IDLE;
-static float g_aim[2] = {0};       // 用户请求的目标 x,y
-static float g_l_xy = 0.0f;        // 检测时末端在 XY 平面的投影距离
-static uint8_t g_vision_retry = 0; // 视觉微调重试计数
-static uint8_t g_grab_retry  = 0;  // 抓取整体重试计数
-static bool    g_look_flush   = true; // 进入 LOOK 时清队列
-static float   g_grab_xy[2]   = {0}; // 抓取时的目标 x,y
+static float g_aim[2] = {0};            // 用户请求的目标 x,y
+static float g_l_xy = 0.0f;             // 检测时末端在 XY 平面的投影距离
+static uint8_t g_vision_retry = 0;      // 视觉微调重试计数
+static uint8_t g_grab_retry  = 0;       // 抓取整体重试计数
+static bool    g_look_flush   = true;   // 进入 LOOK 时清队列
+static float   g_grab_xy[2]   = {0};    // 抓取时的目标 x,y
 static uint8_t g_no_detect_count = 0;   // 连续无检测计数
 static uint8_t g_pitch_adj_step = 0;    // pitch 调整步数 (0=未调整)
 static struct ObjMessage_t g_fruit;     // 暂存水果种类，供播报
@@ -56,9 +56,9 @@ static uint8_t  g_need_decision = 0;    // 本次请求是否先查 decision_que
 static uint8_t  g_decide_retry  = 0;    // 决策重试计数
 static uint32_t g_voice_wait_enter = 0; // 进入 G_VOICE_WAIT 的时刻(ms)
 #define GRAB_MAX_RETRY 3
-#define DECIDE_RETRY_MAX 3               // 决策 NO_TARGET 重试上限
-#define NO_DETECT_THRESH  3              // 连续无检测阈值，触发 pitch 调整
-#define VOICE_WAIT_TIMEOUT_MS 10000      // 播报等待超时，超时终止播报
+#define DECIDE_RETRY_MAX 3              // 决策 NO_TARGET 重试上限
+#define NO_DETECT_THRESH  3             // 连续无检测阈值，触发 pitch 调整
+#define VOICE_WAIT_TIMEOUT_MS 10000     // 播报等待超时，超时终止播报
 
 /* ===== 辅助：发起运动 + 切状态 ===== */
 static inline void ArmReqThen(enum GrabState_e next,
