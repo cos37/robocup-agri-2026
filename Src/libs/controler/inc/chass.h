@@ -6,7 +6,7 @@
 #define PI 3.14159265f
 #define TWO_PI 6.2831853f
 #define EMM42_PULSE_PER_ROUND 65536.0f
-#define Wheel_R 0.04f
+#define Wheel_R 0.0475f
 #define Wheel_L 0.177f
 typedef struct {
     // 融合后的全局坐标

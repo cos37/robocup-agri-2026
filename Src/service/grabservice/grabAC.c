@@ -10,11 +10,17 @@
 #include "voice.h"
 
 /* ===== 常量配置 ===== */
-#define DETECT_Z       0.10f    // 观察高度 (base 系)
-#define TEMP_Z         0.20f    // 临时高度 (base 系)
+#define SAFE_APPROACH_X       0.0f     // 实测过箱安全位 X
+#define SAFE_APPROACH_Y_ABS   0.30f    // 实测过箱安全位 |Y|，右侧自动取负
+#define SAFE_APPROACH_Z       0.30f    // 实测过箱安全位 Z
+#define SAFE_APPROACH_PITCH   0.0f     // 实测过箱安全位姿态
+#define OBSERVE_X             0.0f     // 实测观察位 X
+#define OBSERVE_Y_ABS         0.20f    // 实测观察位 |Y|，右侧自动取负
+#define OBSERVE_Z             0.30f    // 实测观察位 Z
+#define OBSERVE_PITCH         0.9f     // 实测观察位姿态
 #define GRAB_Z        0.05f    // 抓取高度
 #define RELEASE_Z      0.15f    // 释放高度
-#define DETECT_PITCH     1.0472f  // 观察/抓取姿态 (60°)
+#define RELEASE_PITCH  1.0472f  // 释放姿态保持原值 (60°)
 #define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
 #define SAFE_Z         0.10f    // 安全高度
@@ -23,8 +29,8 @@
 /* ===== 状态机 ===== */
 enum GrabState_e {
     G_IDLE = 0,
-    G_DETECT_MOVE,       // 移动到临时高度 TEMP_Z
-    G_DETECT_DESCEND,    // 下降到观察高度 DETECT_Z
+    G_DETECT_MOVE,       // 移动到实测过箱安全位
+    G_DETECT_DESCEND,    // 从安全位移动到实测观察位
     G_GET_TYPE,          // 查询水果种类和成熟度
     G_DETECT_LOOK,       // K230 视觉微调
     G_GRAB_WAIT,         // 等待抓取到位
@@ -49,10 +55,15 @@ static uint8_t g_grab_retry  = 0;  // 抓取整体重试计数
 static bool    g_look_flush   = true; // 进入 LOOK 时清队列
 static float   g_grab_xy[2]   = {0}; // 抓取时的目标 x,y
 static uint8_t g_no_detect_count = 0;   // 连续无检测计数
-static uint8_t g_pitch_adj_step = 0;    // pitch 调整步数 (0=未调整)
 static struct ObjMessage_t g_fruit;     // 暂存水果种类，供播报
 #define GRAB_MAX_RETRY 3
 #define NO_DETECT_THRESH  3              // 连续无检测阈值，触发 pitch 调整
+
+/* A/C 区左右目标共用同一套实测轨迹，右侧自动镜像 Y 坐标。 */
+static inline float GrabSignedY(float y_abs)
+{
+    return (g_aim[1] < 0.0f) ? -y_abs : y_abs;
+}
 
 /* ===== 辅助：发起运动 + 切状态 ===== */
 static inline void ArmReqThen(enum GrabState_e next,
@@ -90,26 +101,28 @@ static void GrabIdle(void)
     g_vision_retry = 0;
     g_grab_retry  = 0;
     g_no_detect_count = 0;
-    g_pitch_adj_step  = 0;
 
     ArmReqThen(G_DETECT_MOVE,
-               g_aim[0], g_aim[1], TEMP_Z, GRAB_PITCH,
+               SAFE_APPROACH_X, GrabSignedY(SAFE_APPROACH_Y_ABS),
+               SAFE_APPROACH_Z, SAFE_APPROACH_PITCH,
                STRATEGY_NONE_STRATEGY);
 }
 
 static void GrabDetectMove(void)
 {
     if (IsArmFree()) {
-        // TEMP_Z 到达，下降到观察高度 DETECT_Z
+        // 安全位到达，移动到实测观察位
         ArmReqThen(G_DETECT_DESCEND,
-                   g_aim[0], g_aim[1], DETECT_Z, DETECT_PITCH,
+                   OBSERVE_X, GrabSignedY(OBSERVE_Y_ABS),
+                   OBSERVE_Z, OBSERVE_PITCH,
                    STRATEGY_NONE_STRATEGY);
     } else if (ArmGetError() != ARM_ERR_NONE) {
         printf("[GRAB] detect move error: %d, retry %d/%d\r\n",
                ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
         ArmClearError();
         if (++g_grab_retry < GRAB_MAX_RETRY) {
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
+            ArmReq(SAFE_APPROACH_X, GrabSignedY(SAFE_APPROACH_Y_ABS),
+                   SAFE_APPROACH_Z, SAFE_APPROACH_PITCH,
                    STRATEGY_NONE_STRATEGY);
         } else {
             g_state = G_IDLE;
@@ -131,7 +144,8 @@ static void GrabDetectDescend(void)
                ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
         ArmClearError();
         if (++g_grab_retry < GRAB_MAX_RETRY) {
-            ArmReq(g_aim[0], g_aim[1], DETECT_Z, DETECT_PITCH,
+            ArmReq(OBSERVE_X, GrabSignedY(OBSERVE_Y_ABS),
+                   OBSERVE_Z, OBSERVE_PITCH,
                    STRATEGY_NONE_STRATEGY);
         } else {
             g_state = G_IDLE;
@@ -226,22 +240,9 @@ static void GrabDetectLook(void)
         g_no_detect_count++;
         if (g_no_detect_count >= NO_DETECT_THRESH) {
             g_no_detect_count = 0;
-            g_pitch_adj_step++;
-
-            // 交替方向：奇数次 +，偶数次 -
-            int sign = (g_pitch_adj_step % 2 == 1) ? 1 : -1;
-            float mag = ((g_pitch_adj_step + 1) / 2) * 0.1f;
-            float new_pitch = DETECT_PITCH + sign * mag;
-
-            // 限定在 [0.3, 1.3] rad
-            if (new_pitch > 0.8f) new_pitch = 1.3f;
-            if (new_pitch < 0.3f) new_pitch = 0.3f;
-
-            joint_t* j4 = GetJoint(3);
-            j4->write_angle(new_pitch);
-            printf("[GRAB] no detect %d ×, adjust pitch step=%d → %.3f\r\n",
-                   NO_DETECT_THRESH, g_pitch_adj_step, new_pitch);
-            vTaskDelay(pdMS_TO_TICKS(300));
+            /* 只使用实测安全的观察姿态，不再自动改变 J4 俯仰角。 */
+            printf("[GRAB] no detect %d times, keep observe pitch %.3f\r\n",
+                   NO_DETECT_THRESH, OBSERVE_PITCH);
         }
         // 重发 K230 请求
         uint8_t cmd = K230_GET_DXDY;
@@ -302,7 +303,8 @@ static void GrabWait(void)
             // 从检测阶段重新开始
             g_vision_retry = 0;
             g_look_flush = true;
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
+            ArmReq(SAFE_APPROACH_X, GrabSignedY(SAFE_APPROACH_Y_ABS),
+                   SAFE_APPROACH_Z, SAFE_APPROACH_PITCH,
                    STRATEGY_NONE_STRATEGY);
             g_state = G_DETECT_MOVE;
         } else {
@@ -322,7 +324,8 @@ static void GrabLiftWait(void)
         if (++g_grab_retry < GRAB_MAX_RETRY) {
             g_vision_retry = 0;
             g_look_flush = true;
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
+            ArmReq(SAFE_APPROACH_X, GrabSignedY(SAFE_APPROACH_Y_ABS),
+                   SAFE_APPROACH_Z, SAFE_APPROACH_PITCH,
                    STRATEGY_NONE_STRATEGY);
             g_state = G_DETECT_MOVE;
         } else {
@@ -335,7 +338,7 @@ static void GrabReleaseMove(void)
 {
     // 移到释放点
     ArmReqThen(G_RELEASE_WAIT,
-               0.2f, 0.0f, 0.2f, DETECT_PITCH,
+               0.2f, 0.0f, 0.2f, RELEASE_PITCH,
                STRATEGY_NONE_STRATEGY);
 }
 

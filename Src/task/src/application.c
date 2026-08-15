@@ -6,6 +6,7 @@
 #include "arm.h"
 #include <stdio.h>
 #include "grabservice.h"
+#include "voice.h"
 // 类型定义放在最前面
 enum AppState {
     APPSTATE_IDLE = 0,
@@ -84,6 +85,16 @@ void CreateApplicationTask(void)
 
 void AppStart(void)
 {
+    /* 进场时先发送队伍信息语音（/00017），再启动比赛状态机。
+     * 语音播放由独立任务异步完成；这里短暂让出 CPU，确保播放命令
+     * 在高优先级比赛任务开始运行前已经通过 UART5 发给语音模块。 */
+    if (Voice_Play(VOICE_CLIP_TEAMINFOR)) {
+        printf("[APP] team voice queued\r\n");
+        vTaskDelay(pdMS_TO_TICKS(200));
+    } else {
+        printf("[APP] team voice queue failed\r\n");
+    }
+
     AppS = APPSTATE_A;
 }
 // 应用初始化
