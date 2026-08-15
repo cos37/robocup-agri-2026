@@ -34,9 +34,15 @@
 static int Emm42_CAN_Send(CAN_HandleTypeDef *hcan, uint8_t addr, uint8_t *cmd, uint8_t len)
 {
     CAN_TxHeaderTypeDef TxHeader;
-    uint8_t TxData[8];
+    CAN_TxMsgTypeDef frames[2];
+    uint8_t frame_count = 0;
     uint8_t pkg_num = 0;
     uint8_t sent = 0;
+
+    /* 当前最长命令为 12 字节：首帧 8 字节，续帧最多 7 字节数据。 */
+    if (hcan == NULL || cmd == NULL || len == 0 || len > 15) {
+        return -1;
+    }
 
     TxHeader.IDE = CAN_ID_EXT;
     TxHeader.RTR = CAN_RTR_DATA;
@@ -44,37 +50,55 @@ static int Emm42_CAN_Send(CAN_HandleTypeDef *hcan, uint8_t addr, uint8_t *cmd, u
 
     while (sent < len)
     {
+        CAN_TxMsgTypeDef *frame = &frames[frame_count];
+        memset(frame, 0, sizeof(*frame));
+
         /* 组帧：低8位融合包序号，高位融合物理地址 */
         TxHeader.ExtId = ((uint32_t)addr << 8) | pkg_num;
 
         if (pkg_num == 0)
         {
             uint8_t n = (len > 8) ? 8 : len;
-            memcpy(TxData, cmd, n);
+            memcpy(frame->Data, cmd, n);
             TxHeader.DLC = n;
             sent += n;
         }
         else
         {
-            TxData[0] = cmd[0];  // 功能码
+            frame->Data[0] = cmd[0];  // 功能码
             uint8_t remain = len - sent;
             if (remain > 7) remain = 7;
-            memcpy(&TxData[1], &cmd[sent], remain);
+            memcpy(&frame->Data[1], &cmd[sent], remain);
             TxHeader.DLC = 1 + remain;
             sent += remain;
         }
 
-        /* 统一入队，由中断自动发送 */
-        if (CAN_TxPush(hcan, &TxHeader, TxData) != 0)
-        {
-            printf("error can tx queue full, addr=%d, pkg=%d\n", addr, pkg_num);
-            return -1;  // 队列满，发送失败
-        }
-
+        memcpy(&frame->Header, &TxHeader, sizeof(TxHeader));
+        frame_count++;
         pkg_num++;
     }
 
-    return 0;  // 全部帧成功入队
+    /* 同一条命令的全部帧一次性入队，不能被位置查询帧插入。 */
+    if (CAN_TxPushBatch(hcan, frames, frame_count) != 0) {
+        /* 限频打印，避免队列满时串口刷屏反过来拖慢 CAN 发送任务。 */
+        static uint32_t last_report_tick[2] = {0};
+        static uint32_t dropped_count[2] = {0};
+        uint8_t bus_index = (hcan->Instance == CAN2) ? 1U : 0U;
+        uint32_t now = HAL_GetTick();
+
+        dropped_count[bus_index]++;
+        if ((now - last_report_tick[bus_index]) >= 500U) {
+            printf("[CAN%d] tx queue full, dropped=%lu, addr=%d, frames=%d\r\n",
+                   bus_index + 1U,
+                   (unsigned long)dropped_count[bus_index],
+                   addr, frame_count);
+            dropped_count[bus_index] = 0;
+            last_report_tick[bus_index] = now;
+        }
+        return -1;
+    }
+
+    return 0;
 }
 
 // 内部私有回调：接收到电机数据时的安全解析

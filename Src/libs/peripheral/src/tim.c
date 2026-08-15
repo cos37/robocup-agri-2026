@@ -7,6 +7,11 @@ TIM_HandleTypeDef htim6;
 TIM_HandleTypeDef htim3;
 TIM_HandleTypeDef htim2;
 
+/* 二号车夹爪舵机实测标定（2026-08-16） */
+#define GRAB_SERVO_OPEN_ANGLE       60U
+#define GRAB_SERVO_CONTACT_ANGLE    95U  /* 刚接触水果，仅作标定记录 */
+#define GRAB_SERVO_CLOSE_ANGLE      98U
+
 /* 覆盖 HAL 的弱函数，让 HAL 用 TIM6 而不是 SysTick */
 HAL_StatusTypeDef HAL_InitTick(uint32_t TickPriority)
 {
@@ -119,10 +124,10 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 
 void GrabOpen(void)
 {
-    set_servo_angle(30);
+    set_servo_angle(GRAB_SERVO_OPEN_ANGLE);
 }
 
 void GrabClose(void)
 {
-    set_servo_angle(115);
+    set_servo_angle(GRAB_SERVO_CLOSE_ANGLE);
 }

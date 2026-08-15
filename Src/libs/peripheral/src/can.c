@@ -42,6 +42,8 @@ void MX_CAN2_Init(void)
   hcan2.Init.TimeTriggeredMode = DISABLE;
   hcan2.Init.AutoBusOff = ENABLE;    // 注意：CAN1 是 ENABLE，CAN2 是 DISABLE，确认是否故意
   hcan2.Init.AutoWakeUp = DISABLE;
+  /* 使用单次发送，避免总线暂时无应答时三个硬件邮箱被无限重传占死。
+   * EMM42 多帧指令的连续性由软件队列的批量入队保证。 */
   hcan2.Init.AutoRetransmission = DISABLE;
   hcan2.Init.ReceiveFifoLocked = DISABLE;
   /* CAN2 drives the arm.  Multi-frame position commands must reach each
@@ -461,6 +463,36 @@ uint8_t CAN_TxPush(CAN_HandleTypeDef *hcan, CAN_TxHeaderTypeDef *pHeader, uint8_
     __enable_irq();
 
     // 纯任务方案：入队后什么都不做，等任务来取
+    return 0;
+}
+
+uint8_t CAN_TxPushBatch(CAN_HandleTypeDef *hcan,
+                        const CAN_TxMsgTypeDef *pMsgs,
+                        uint8_t msgCount)
+{
+    CAN_TxQueueTypeDef *pQueue = CAN_GetQueue(hcan);
+    if (pQueue == NULL || pMsgs == NULL || msgCount == 0 ||
+        msgCount > CAN_TX_QUEUE_SIZE) {
+        return 1;
+    }
+
+    /* 一次锁住整个批次，保证同一条多帧电机指令在软件队列中连续。
+     * 位置查询任务即使抢占，也只能排在整条指令之前或之后。 */
+    __disable_irq();
+
+    if (msgCount > (CAN_TX_QUEUE_SIZE - pQueue->count)) {
+        __enable_irq();
+        return 1;
+    }
+
+    for (uint8_t i = 0; i < msgCount; i++) {
+        uint16_t idx = pQueue->head;
+        memcpy(&pQueue->buffer[idx], &pMsgs[i], sizeof(CAN_TxMsgTypeDef));
+        pQueue->head = (pQueue->head + 1) % CAN_TX_QUEUE_SIZE;
+    }
+    pQueue->count += msgCount;
+
+    __enable_irq();
     return 0;
 }
 

@@ -51,6 +51,9 @@ typedef struct {
 
 int Sys_CAN_Register_ID_CB(CAN_HandleTypeDef *hcan, uint8_t msg_id, uint8_t id_type, CAN_RxCallback_t callback,void* pArg);
 uint8_t CAN_TxPush(CAN_HandleTypeDef *hcan, CAN_TxHeaderTypeDef *pHeader, uint8_t *pData);
+uint8_t CAN_TxPushBatch(CAN_HandleTypeDef *hcan,
+                        const CAN_TxMsgTypeDef *pMsgs,
+                        uint8_t msgCount);
 void CAN_TxProcessQueue(CAN_HandleTypeDef *hcan);
 
 #ifdef __cplusplus

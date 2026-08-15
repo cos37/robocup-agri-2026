@@ -10,21 +10,27 @@
 #include "voice.h"
 
 /* ===== 常量配置 ===== */
-#define SAFE_APPROACH_X       0.0f     // 实测过箱安全位 X
-#define SAFE_APPROACH_Y_ABS   0.30f    // 实测过箱安全位 |Y|，右侧自动取负
-#define SAFE_APPROACH_Z       0.30f    // 实测过箱安全位 Z
-#define SAFE_APPROACH_PITCH   0.0f     // 实测过箱安全位姿态
-#define OBSERVE_X             0.0f     // 实测观察位 X
-#define OBSERVE_Y_ABS         0.20f    // 实测观察位 |Y|，右侧自动取负
-#define OBSERVE_Z             0.30f    // 实测观察位 Z
-#define OBSERVE_PITCH         0.9f     // 实测观察位姿态
-#define GRAB_Z          0.07f    // 抓取高度（跟随上游最新参数）
+#define DETECT_Z       0.10f    // Arm 原始观察高度 (base 系)
+#define TEMP_Z         0.20f    // Arm 原始观察前临时高度 (base 系)
+#define GRAB_Z         0.07f    // Arm 原始抓取高度
 #define RELEASE_Z       0.18f    // 释放高度（跟随上游最新参数）
+#define DETECT_PITCH   1.0472f  // Arm 原始观察姿态 (60°)
 #define RELEASE_PITCH  1.0472f  // 释放姿态保持原值 (60°)
 #define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
 #define SAFE_Z         0.18f    // 安全高度
 #define PIXEL_THRESH   100      // X方向像素对准阈值
+
+/* 二号车 A 区实测点（2026-08-16）。
+ * A 区请求 need_decision=0；C 区参数继续使用通用值，等待后续实测。 */
+#define A_OBSERVE_X       0.0f
+#define A_OBSERVE_Y_ABS   0.24f
+#define A_OBSERVE_Z       0.10f
+#define A_OBSERVE_PITCH   1.20f
+#define A_GRAB_X          0.0f
+#define A_GRAB_Y_ABS      0.41f
+#define A_GRAB_Z          0.0f
+#define A_GRAB_PITCH      0.0f
 
 /* ===== 状态机 ===== */
 enum GrabState_e {
@@ -59,16 +65,28 @@ static uint8_t g_no_detect_count = 0;   // 连续无检测计数
 static struct ObjMessage_t g_fruit;     // 暂存水果种类，供播报
 static uint8_t  g_need_decision = 0;    // 本次请求是否先查 decision_queue 决策
 static uint8_t  g_decide_retry  = 0;    // 决策重试计数
+static uint8_t  g_type_retry    = 0;    // K230 类型查询重试计数
 static uint32_t g_voice_wait_enter = 0; // 进入 G_VOICE_WAIT 的时刻(ms)
 #define GRAB_MAX_RETRY 3
 #define DECIDE_RETRY_MAX 3               // 决策 NO_TARGET 重试上限
+#define TYPE_RETRY_MAX    3               // 首次返回无目标时再查询次数
+#define TYPE_RETRY_DELAY_MS 300           // 等待 K230 更新识别结果
 #define NO_DETECT_THRESH  3              // 连续无检测阈值，触发 pitch 调整
 #define VOICE_WAIT_TIMEOUT_MS 10000      // 播报等待超时，超时终止播报
 
-/* A/C 区左右目标共用同一套实测轨迹，右侧自动镜像 Y 坐标。 */
-static inline float GrabSignedY(float y_abs)
+static inline void GetObservePoint(float *x, float *y, float *z, float *pitch)
 {
-    return (g_aim[1] < 0.0f) ? -y_abs : y_abs;
+    if (g_need_decision == 0U) {
+        *x = A_OBSERVE_X;
+        *y = (g_aim[1] < 0.0f) ? -A_OBSERVE_Y_ABS : A_OBSERVE_Y_ABS;
+        *z = A_OBSERVE_Z;
+        *pitch = A_OBSERVE_PITCH;
+    } else {
+        *x = g_aim[0];
+        *y = g_aim[1];
+        *z = DETECT_Z;
+        *pitch = DETECT_PITCH;
+    }
 }
 
 /* ===== 辅助：发起运动 + 切状态 ===== */
@@ -113,13 +131,13 @@ static void GrabIdle(void)
     g_vision_retry = 0;
     g_grab_retry  = 0;
     g_decide_retry = 0;
+    g_type_retry = 0;
     g_voice_wait_enter = 0;
     g_no_detect_count = 0;
 
     // 机械臂先延伸到目标上方；决策（是否抓）在拿到类型之后再判断
     ArmReqThen(G_DETECT_MOVE,
-               SAFE_APPROACH_X, GrabSignedY(SAFE_APPROACH_Y_ABS),
-               SAFE_APPROACH_Z, SAFE_APPROACH_PITCH,
+               g_aim[0], g_aim[1], TEMP_Z, GRAB_PITCH,
                STRATEGY_NONE_STRATEGY);
 }
 
@@ -185,18 +203,18 @@ static void GrabDecide(void)
 static void GrabDetectMove(void)
 {
     if (IsArmFree()) {
-        // 安全位到达，移动到实测观察位
+        float x, y, z, pitch;
+        GetObservePoint(&x, &y, &z, &pitch);
+        // Arm 原始临时高度到达，下降到原始观察位
         ArmReqThen(G_DETECT_DESCEND,
-                   OBSERVE_X, GrabSignedY(OBSERVE_Y_ABS),
-                   OBSERVE_Z, OBSERVE_PITCH,
+                   x, y, z, pitch,
                    STRATEGY_NONE_STRATEGY);
     } else if (ArmGetError() != ARM_ERR_NONE) {
         printf("[GRAB] detect move error: %d, retry %d/%d\r\n",
                ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
         ArmClearError();
         if (++g_grab_retry < GRAB_MAX_RETRY) {
-            ArmReq(SAFE_APPROACH_X, GrabSignedY(SAFE_APPROACH_Y_ABS),
-                   SAFE_APPROACH_Z, SAFE_APPROACH_PITCH,
+            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
                    STRATEGY_NONE_STRATEGY);
         } else {
             g_state = G_IDLE;
@@ -218,8 +236,9 @@ static void GrabDetectDescend(void)
                ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
         ArmClearError();
         if (++g_grab_retry < GRAB_MAX_RETRY) {
-            ArmReq(OBSERVE_X, GrabSignedY(OBSERVE_Y_ABS),
-                   OBSERVE_Z, OBSERVE_PITCH,
+            float x, y, z, pitch;
+            GetObservePoint(&x, &y, &z, &pitch);
+            ArmReq(x, y, z, pitch,
                    STRATEGY_NONE_STRATEGY);
         } else {
             g_state = G_IDLE;
@@ -237,13 +256,25 @@ static void GrabGetType(void)
 
         uint8_t lable = g_fruit.lable;
 
-        /* OBJ_NO_TARGET (0xFF)：无目标，不播报，直接回安全位 */
+        /* OBJ_NO_TARGET (0xFF)：K230 画面可能刚稳定，短暂等待后重查。
+         * 连续多次仍无目标才按原 Arm 逻辑跳过。 */
         if (lable == 0xFF) {
+            if (g_type_retry < TYPE_RETRY_MAX) {
+                g_type_retry++;
+                printf("[GRAB] no target, retry TYPE %u/%u\r\n",
+                       g_type_retry, TYPE_RETRY_MAX);
+                vTaskDelay(pdMS_TO_TICKS(TYPE_RETRY_DELAY_MS));
+                uint8_t cmd = K230_GET_TYPE;
+                xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+                return;
+            }
+            g_type_retry = 0;
             printf("[GRAB] no target, skip\r\n");
             ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
                        STRATEGY_NONE_STRATEGY);
             return;
         }
+        g_type_retry = 0;
 
         /* 推到播报队列（有目标才播报） */
         if (grab_c_voice_queue != NULL) {
@@ -322,7 +353,7 @@ static void GrabDetectLook(void)
             g_no_detect_count = 0;
             /* 只使用实测安全的观察姿态，不再自动改变 J4 俯仰角。 */
             printf("[GRAB] no detect %d times, keep observe pitch %.3f\r\n",
-                   NO_DETECT_THRESH, OBSERVE_PITCH);
+                   NO_DETECT_THRESH, DETECT_PITCH);
         }
         // 重发 K230 请求
         uint8_t cmd = K230_GET_DXDY;
@@ -335,15 +366,28 @@ static void GrabDetectLook(void)
 
     // X方向对准 → 抓取
     if (abs(dx) < PIXEL_THRESH && dx != 0 && dy != 0) {
-        float j1_ang = GetJoint(0)->read_angle();
-        float tx = 0.41f * cosf(j1_ang);
-        float ty = 0.41f * sinf(j1_ang);
+        float tx;
+        float ty;
+        float tz;
+        float tpitch;
+        if (g_need_decision == 0U) {
+            tx = A_GRAB_X;
+            ty = (g_aim[1] < 0.0f) ? -A_GRAB_Y_ABS : A_GRAB_Y_ABS;
+            tz = A_GRAB_Z;
+            tpitch = A_GRAB_PITCH;
+        } else {
+            float j1_ang = GetJoint(0)->read_angle();
+            tx = 0.41f * cosf(j1_ang);
+            ty = 0.41f * sinf(j1_ang);
+            tz = GRAB_Z;
+            tpitch = GRAB_PITCH;
+        }
         printf("[GRAB] aligned, move to x=%.3f y=%.3f z=%.3f\r\n",
-               tx, ty, GRAB_Z);
+               tx, ty, tz);
         g_grab_xy[0] = tx;
         g_grab_xy[1] = ty;
         ArmReqThen(G_GRAB_WAIT,
-                   tx, ty, GRAB_Z, GRAB_PITCH,
+                   tx, ty, tz, tpitch,
                    STRATEGY_NONE_STRATEGY);
         return;
     }
@@ -383,8 +427,7 @@ static void GrabWait(void)
             // 从检测阶段重新开始
             g_vision_retry = 0;
             g_look_flush = true;
-            ArmReq(SAFE_APPROACH_X, GrabSignedY(SAFE_APPROACH_Y_ABS),
-                   SAFE_APPROACH_Z, SAFE_APPROACH_PITCH,
+            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
                    STRATEGY_NONE_STRATEGY);
             g_state = G_DETECT_MOVE;
         } else {
@@ -404,8 +447,7 @@ static void GrabLiftWait(void)
         if (++g_grab_retry < GRAB_MAX_RETRY) {
             g_vision_retry = 0;
             g_look_flush = true;
-            ArmReq(SAFE_APPROACH_X, GrabSignedY(SAFE_APPROACH_Y_ABS),
-                   SAFE_APPROACH_Z, SAFE_APPROACH_PITCH,
+            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
                    STRATEGY_NONE_STRATEGY);
             g_state = G_DETECT_MOVE;
         } else {
