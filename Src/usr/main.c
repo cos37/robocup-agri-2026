@@ -15,6 +15,7 @@
 #include "voice.h"
 #include "grabservice.h"
 #include "tof.h"
+#include "chass_map.h"
 
 void Error_Handler(void)
 {
@@ -92,6 +93,7 @@ int main(void) {
     Sys_CAN_Filter_Config();
     UsTickInit();
     IMU_Init();
+    
     Voice_StartTask(5, 256);     // asynchronous JQ8x00 playback service
     // Peripheral_Task_Create();     // 创建外设任务
     DisplayDebugTaskCreate();     // 创建显示调试任务
@@ -104,6 +106,7 @@ int main(void) {
     Voice_CreateAnnounceTask(6,256);
     Voice_EnablePolling();
     TofCreateTask(5, 256);      // TOF200F 激光测距服务 (USART2)
+    MapInit();
     vTaskStartScheduler();      // 启动 FreeRTOS 调度器
   
     // 如果调度器启动成功，代码不会执行到这里

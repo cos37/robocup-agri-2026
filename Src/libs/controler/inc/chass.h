@@ -24,13 +24,28 @@ typedef struct {
 
 } Ext_Robot_Pos_t;
 
+/* 坐标轴（按轴校准用） */
+typedef enum {
+    POS_AXIS_X = 0,
+    POS_AXIS_Y = 1,
+} Robot_PosAxis_t;
+
 extern Ext_Robot_Pos_t g_robot_pos;
 
 void Chass_BaseInit(void);
 void Chass_SensorQuery(void);
 void Chass_Clear(void);
 void Chass_NavigationControl(void);
-void Robot_OdometryUpdate(Ext_Robot_Pos_t *pos, int32_t pulse_l, int32_t pulse_r, 
+void Robot_OdometryInit(void);
+void Robot_PosGet(Ext_Robot_Pos_t *out);
+void Robot_PosCorrectAxis(Robot_PosAxis_t axis, float value);
+void Robot_PosSet(float x, float y);
+void ChassCalibrate(float x, float y, float yaw);
+void ChassCalibrateStart(void);
+void ChassCalibrateLeftY(void);
+void ChassCalibrateTailX(void);
+void ChassCalibrateStartArea(void);
+void Robot_OdometryUpdate(Ext_Robot_Pos_t *pos, int32_t pulse_l, int32_t pulse_r,
                              float raw_gyro_z);
 
 int32_t Chass_LeftPulse(void);
@@ -40,6 +55,9 @@ int32_t Chass_RightSpeed(void);
 void Chass_SetSpeed(float liner,float angler);
 uint8_t Navigation_Req(float aimX,float aimY,float yaw);
 bool NavigationISFree(void);
-void NavigationWaitDone(uint32_t timeout_ms);
+/* 阻塞等待导航完成，返回 true 表示到达，false 表示超时 */
+bool NavigationWaitDone(uint32_t timeout_ms);
+/* 清掉残留的完成信号，供一次运行开始前复位 */
+void NavigationResetNotify(void);
 void ChassNavigationInit(void);
 #endif

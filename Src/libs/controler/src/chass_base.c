@@ -1,4 +1,5 @@
 #include "chass.h"
+#include "chass_map.h"
 #include "chass_private.h"
 #include "emm42_motor.h"
 #include "can.h"
@@ -21,6 +22,8 @@ void Chass_BaseInit(void)
     Emm42_Motor_SetEnable(&motor_left2,1);
     Emm42_Motor_SetEnable(&motor_right2,1);
 
+    Robot_OdometryInit();
+    MapInit();
 }
 
 void Chass_SensorQuery(void)

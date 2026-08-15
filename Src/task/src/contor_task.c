@@ -12,6 +12,7 @@
 #include "arm.h"
 #include "tim.h"
 
+
 void Sensor_CollectTask(void* parameters);
 void Chass_NavigationTask(void* parameters);
 void vCanTxTask(void *pvParameters);
@@ -32,6 +33,7 @@ void Sensor_CollectTask(void* parameters)
 {
     HWT101_Receive_IT_Start();
     Chass_BaseInit();
+    Robot_OdometryInit();
     ArmInit();
     for (;;)
     {

@@ -49,23 +49,23 @@ void NavSimpefyInit(void)
     CreateNavListItemStatic(&head);
 
     /* 第一个点 TEMP */
-    TempNode.x = 0.0f;
-    TempNode.y = -1.90f;
+    TempNode.x = 0.3f;
+    TempNode.y = -2.4f;
     AddNavListItemTail(&head, &TempNode);
 
     /* 左侧抓取节点 (x = 0.045, 0.545, 1.045, 1.545) */
     for (int i = 0; i < 4; i++) {
         p = &LeftGruop[i];
-        p->x = 0.045f + 0.5f * i;
-        p->y = -1.90f;
+        p->x = 0.7f + 0.5f * i;
+        p->y = -2.40f;
         AddNavListItemTail(&head, p);
     }
 
     /* 上侧两个点 (2.45, -1.90) → (2.45, -2.61) */
     for (int i = 0; i < 2; i++) {
         p = &UpPoint[i];
-        p->x = 2.45f;
-        p->y = -1.90f - i * 0.71f;
+        p->x = 2.65f;
+        p->y = -2.40f - i * 0.7f;
         AddNavListItemTail(&head, p);
     }
 
@@ -73,13 +73,13 @@ void NavSimpefyInit(void)
     for (int i = 0; i < 4; i++) {
         p = &rightGruop[i];
         p->x = 2.45f - 0.5f * (i + 1);
-        p->y = -2.61f;
+        p->y =-3.1f;
         AddNavListItemTail(&head, p);
     }
 
     /* QR 点：扫二维码时朝向 -pi/2，其余路点统一朝向 0.0f */
-    QR_Point.x = 0.0f;
-    QR_Point.y = -2.61f;
+    QR_Point.x = 0.35f;
+    QR_Point.y = -3.1f;
     QR_Point.yaw = -PI / 2.0f;
     AddNavListItemTail(&head, &QR_Point);
 

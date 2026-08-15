@@ -702,6 +702,105 @@ SHELL_EXPORT_CMD(
 );
 
 /* ================================================================
+ * TOF 校准：写 0x0021(xtalk) 校准寄存器
+ * 传入校准距离，模块收到后自行完成串扰校准；规格书注明需重启才生效
+ * ================================================================ */
+
+int TofCalibCmd(int argc, char *argv[])
+{
+    if (argc < 3) {
+        printf("Usage: tofcalib <id> <distance>\r\n");
+        return -1;
+    }
+
+    uint8_t id = (uint8_t)atoi(argv[1]);
+    uint16_t dist = (uint16_t)atoi(argv[2]);
+
+    TofWriteRegister(id, TOF_REG_XTALK_CAL, dist);
+    printf("[TOFCALIB] id=%d write 0x0021 = %u (restart to take effect)\r\n",
+           id, (unsigned)dist);
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    tofcalib,
+    TofCalibCmd,
+    "xtalk calibrate: tofcalib <id> <distance> -> write reg 0x0021"
+);
+
+/* ================================================================
+ * 贴边校准：TOF 测墙距 → 修正全局坐标
+ * ================================================================ */
+
+int CalibCmd(int argc, char *argv[])
+{
+    if (argc >= 4) {
+        /* 显式传入位姿（调试几何用）：calib <x> <y> <yaw>，yaw 单位弧度 */
+        float x = atof(argv[1]);
+        float y = atof(argv[2]);
+        float yaw = atof(argv[3]);
+        ChassCalibrate(x, y, yaw);
+    } else {
+        /* 无参数：读当前位姿校准 */
+        ChassCalibrateStart();
+    }
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    calib,
+    CalibCmd,
+    "TOF wall calibration: calib [x y yaw(rad)] ; no args = use current pose"
+);
+
+int CalibLeftYCmd(int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+    ChassCalibrateLeftY();
+    return 0;
+}
+
+int CalibTailXCmd(int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+    ChassCalibrateTailX();
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    caliby,
+    CalibLeftYCmd,
+    "calibrate Y via left TOF (face +x, yaw=0)"
+);
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    calibx,
+    CalibTailXCmd,
+    "calibrate X via tail TOF (face +x, yaw=0)"
+);
+
+int CalibStartAreaCmd(int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+    ChassCalibrateStartArea();
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    calibstart,
+    CalibStartAreaCmd,
+    "start-area locate: X=TAIL_OFFENCE (tail against wall), Y via left TOF"
+);
+
+/* ================================================================
  * C区导航链表 / 路径规划调试
  * ================================================================ */
 

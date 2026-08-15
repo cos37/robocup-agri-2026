@@ -3,6 +3,10 @@
 
 #define MAX_TOF_POOL 4
 
+/* 读取冷却：TOF200F 采集周期 200ms，读一次后等这么久确保下次读到的是新测量值。
+ * 校准要连续采样取平均，故从 300ms 降到 200ms 提速（保持 ≥ 采集周期，避免读缓存值） */
+#define TOF_COOLDOWN_MS 200
+
 QueueHandle_t tof_cmd_queue;   /* 外部给 id（从机地址），触发一次测距 */
 QueueHandle_t tof_rx_queue;    /* 应答 {id, distance} 从这里取出 */
 
@@ -11,6 +15,9 @@ volatile uint16_t g_tof_rx_byte_cnt = 0;   /* 中断收到的总字节数 */
 volatile uint16_t g_tof_frame_cnt   = 0;   /* 通过 CRC 校验的有效帧数 */
 volatile uint8_t  g_tof_raw[TOF_RAW_LEN] = {0}; /* 最近收到的原始字节(环形) */
 volatile uint8_t  g_tof_last_reply = 0;    /* 1=上次收到应答(可能超量程), 0=超时无应答 */
+
+/* >0 时丢弃后续字节（写寄存器应答的 8 字节回显），避免污染读状态机 */
+static volatile uint8_t tof_discard_rx = 0;
 
 /**
  * @brief CRC校验规则为CRC-16/MODBUS X16+X15+X2+1
@@ -57,6 +64,13 @@ static uint8_t tof_rx_crc[2];      /* 后 2 字节: CRCL CRCH */
 static void TofRxISR(void)
 {
     uint8_t b = tof_rx_byte;
+
+    /* 写寄存器应答是 8 字节回显，直接丢弃，不进读状态机 */
+    if (tof_discard_rx > 0) {
+        tof_discard_rx--;
+        HAL_UART_Receive_IT(&TOF_HUART, &tof_rx_byte, 1);
+        return;
+    }
 
     /* 原始字节记账（供 shell 调试，看是否有字节到达） */
     g_tof_raw[g_tof_rx_byte_cnt & (TOF_RAW_LEN - 1)] = b;
@@ -189,6 +203,9 @@ uint16_t TofGetDistance(uint8_t id, uint32_t timeout_ms)
     struct TofMessage_t msg;
     const int max_attempts = 3;   /* 超时后最多重发 3 次 */
 
+    /* 采集周期 200ms：读一次后冷却 TOF_COOLDOWN_MS，确保下次读到的是新测量值而非旧缓存 */
+    vTaskDelay(pdMS_TO_TICKS(TOF_COOLDOWN_MS));
+
     /* 严格串行：发一次 -> 等到应答或超时 -> 才发下一次。
      * 重发也是等上一个 timeout 走完（超时=没等到应答）之后才发。 */
     for (int attempt = 0; attempt < max_attempts; attempt++)
@@ -213,4 +230,34 @@ uint16_t TofGetDistance(uint8_t id, uint32_t timeout_ms)
 
     g_tof_last_reply = 0;
     return TOF_DISTANCE_INVALID;
+}
+
+/**
+ * @brief 写单个寄存器（功能码 0x06）
+ */
+void TofWriteRegister(uint8_t id, uint16_t reg, uint16_t value)
+{
+    uint8_t frame[8];
+    uint16_t crc;
+
+    frame[0] = id;
+    frame[1] = TOF_FUNC_WRITE;
+    frame[2] = (uint8_t)(reg >> 8);
+    frame[3] = (uint8_t)(reg & 0xFF);
+    frame[4] = (uint8_t)(value >> 8);
+    frame[5] = (uint8_t)(value & 0xFF);
+
+    crc = TOF_CRC(frame, 6);
+    frame[6] = (uint8_t)(crc & 0xFF);
+    frame[7] = (uint8_t)(crc >> 8);
+
+    /* 先标记丢弃随后 8 字节回显，再发送，避免污染读状态机 */
+    tof_discard_rx = 8;
+    HAL_UART_Transmit(&TOF_HUART, frame, 8, HAL_MAX_DELAY);
+
+    /* 等待回显被 ISR 丢弃（最长 50ms），超时强制清零，防止误吞后续读应答 */
+    for (uint32_t i = 0; i < 50 && tof_discard_rx > 0; i++) {
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+    tof_discard_rx = 0;
 }

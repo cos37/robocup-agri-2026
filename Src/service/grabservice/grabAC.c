@@ -56,8 +56,10 @@ static uint8_t  g_need_decision = 0;    // 本次请求是否先查 decision_que
 static uint8_t  g_decide_retry  = 0;    // 决策重试计数
 static uint32_t g_voice_wait_enter = 0; // 进入 G_VOICE_WAIT 的时刻(ms)
 #define GRAB_MAX_RETRY 3
-#define DECIDE_RETRY_MAX 3               // 决策 NO_TARGET 重试上限
+#define DECIDE_RETRY_MAX 5               // 决策重试总上限（含 timeout / QR_NOT_READY / NO_TARGET）
 #define NO_DETECT_THRESH  3              // 连续无检测阈值，触发 pitch 调整
+#define VISION_RETRY_MAX  30             // K230 无应答重试上限（100ms×30≈3s）
+#define PITCH_ADJ_MAX     4              // 无检测时 pitch 调整步数上限
 #define VOICE_WAIT_TIMEOUT_MS 10000      // 播报等待超时，超时终止播报
 
 /* ===== 辅助：发起运动 + 切状态 ===== */
@@ -92,6 +94,10 @@ static void GrabIdle(void)
     float r = sqrtf(g_aim[0]*g_aim[0] + g_aim[1]*g_aim[1]);
     if (r > 0.45f) {
         printf("[GRAB] target too far (%.3f > 0.45)\r\n", r);
+        // 丢弃请求但也要通知等待者，否则上层 GrabNotifyWait 会永久阻塞
+        if (g_grab_done_sem != NULL) {
+            xSemaphoreGive(g_grab_done_sem);
+        }
         return;  // 丢弃，保持 IDLE
     }
     if (r < 0.18f) {
@@ -117,7 +123,13 @@ static void GrabDecide(void)
     struct DecisionMessage_t dec;
 
     if (xQueueReceive(decision_queue, &dec, pdMS_TO_TICKS(3000)) != pdTRUE) {
-        printf("[GRAB] decision timeout, resend CMD5\r\n");
+        if (++g_decide_retry >= DECIDE_RETRY_MAX) {
+            printf("[GRAB] decision timeout ×%d, give up\r\n", DECIDE_RETRY_MAX);
+            g_state = G_IDLE;
+            return;
+        }
+        printf("[GRAB] decision timeout, resend CMD5 (%d/%d)\r\n",
+               g_decide_retry, DECIDE_RETRY_MAX);
         uint8_t cmd = K230_GET_DECISION;
         xQueueSend(k230_cmd_tx_queue, &cmd, 0);
         return;
@@ -157,6 +169,11 @@ static void GrabDecide(void)
         return;
 
     case DECISION_QR_NOT_READY:
+        if (++g_decide_retry >= DECIDE_RETRY_MAX) {
+            printf("[GRAB] QR_NOT_READY ×%d, give up\r\n", DECIDE_RETRY_MAX);
+            g_state = G_IDLE;
+            return;
+        }
         vTaskDelay(pdMS_TO_TICKS(200));
         {
             uint8_t cmd = K230_GET_DECISION;
@@ -281,11 +298,17 @@ static void GrabDetectLook(void)
         return;
     }
 
-    // 阻塞等待 K230，100ms 超时就重发请求
+    // 阻塞等待 K230，100ms 超时就重发请求；重发次数达上限则放弃
     if (xQueueReceive(arm_target_queue, &pos, pdMS_TO_TICKS(100)) != pdTRUE) {
         g_vision_retry++;
+        if (g_vision_retry >= VISION_RETRY_MAX) {
+            printf("[GRAB] vision timeout ×%d, give up\r\n", VISION_RETRY_MAX);
+            ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
+                       STRATEGY_NONE_STRATEGY);
+            return;
+        }
         printf("[GRAB] waiting K230... %d\r\n", g_vision_retry);
-        uint8_t cmd = 1;
+        uint8_t cmd = K230_GET_DXDY;
         xQueueSend(k230_cmd_tx_queue, &cmd, 0);
         return;
     }
@@ -307,6 +330,13 @@ static void GrabDetectLook(void)
         if (g_no_detect_count >= NO_DETECT_THRESH) {
             g_no_detect_count = 0;
             g_pitch_adj_step++;
+            if (g_pitch_adj_step >= PITCH_ADJ_MAX) {
+                printf("[GRAB] no detect after %d pitch steps, give up\r\n",
+                       PITCH_ADJ_MAX);
+                ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
+                           STRATEGY_NONE_STRATEGY);
+                return;
+            }
 
             // 交替方向：奇数次 +，偶数次 -
             int sign = (g_pitch_adj_step % 2 == 1) ? 1 : -1;
@@ -537,9 +567,23 @@ void CreateGrabACTask(UBaseType_t priority, UBaseType_t stack_size)
     xTaskCreate(GrabACTask, "GrabAC", stack_size, NULL, priority, NULL);
 }
 
-void GrabNotifyWait(uint32_t timeout_ms)
+bool GrabNotifyWait(uint32_t timeout_ms)
+{
+    if (g_grab_done_sem == NULL) {
+        return false;
+    }
+    /* portMAX_DELAY 直接作为 tick 传给 xSemaphoreTake，不要再过 pdMS_TO_TICKS，
+     * 否则会溢出成约 71 分钟的错误等待时长 */
+    TickType_t ticks = (timeout_ms == portMAX_DELAY)
+                       ? portMAX_DELAY : pdMS_TO_TICKS(timeout_ms);
+    return xSemaphoreTake(g_grab_done_sem, ticks) == pdTRUE;
+}
+
+/* 清掉可能残留的历史完成信号（上次抓取超时中止后遗留），供下次运行前复位 */
+void GrabResetNotify(void)
 {
     if (g_grab_done_sem != NULL) {
-        xSemaphoreTake(g_grab_done_sem, timeout_ms);
+        while (xSemaphoreTake(g_grab_done_sem, 0) == pdTRUE) {
+        }
     }
 }

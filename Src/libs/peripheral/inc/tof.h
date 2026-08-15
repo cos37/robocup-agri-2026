@@ -20,6 +20,7 @@
 
 /* 寄存器 / 功能码 */
 #define TOF_REG_DISTANCE    0x0010  /* 测量结果（距离 mm，只读） */
+#define TOF_REG_XTALK_CAL   0x0021  /* xtalk 校准（只写，写实际距离；重启生效） */
 #define TOF_FUNC_READ       0x03
 #define TOF_FUNC_WRITE      0x06
 
@@ -45,6 +46,18 @@ void TofCreateTask(UBaseType_t priority, uint16_t stack_size);
  * @return 距离值(mm)；超时/失败返回 TOF_DISTANCE_INVALID
  */
 uint16_t TofGetDistance(uint8_t id, uint32_t timeout_ms);
+
+/**
+ * @brief 写单个寄存器（功能码 0x06），用于校准等配置
+ *
+ * 例如写 TOF_REG_XTALK_CAL(0x0021) 传入校准距离，模块内部自行完成 xtalk 校准。
+ * 写完后等待并丢弃 8 字节应答回显，避免污染读距离状态机。
+ *
+ * @param id     从机地址
+ * @param reg    寄存器地址
+ * @param value  要写入的 16 位值
+ */
+void TofWriteRegister(uint8_t id, uint16_t reg, uint16_t value);
 
 /**
  * @brief CRC-16/MODBUS (X16+X15+X2+1)

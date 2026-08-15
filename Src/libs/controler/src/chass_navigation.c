@@ -56,11 +56,20 @@ void ChassNavigationInit(void)
 }
 
 
+/* 单次导航兜底超时：超过此时长仍没回到 IDLE，强制回 IDLE 并停轮，防止状态机自锁。
+ * 需大于 application.c 的 NAV_TIMEOUT_MS(20s)，让 AppC 先超时中止，这里只做恢复兜底。 */
+#define NAV_MOVE_TIMEOUT_MS  25000
+
+/* 导航心跳间隔：导航耗时超过 3s 后周期性打印诊断信息 */
+#define NAV_HEARTBEAT_MS     3000
+
 /**
  * @brief 导航主控函数，由外部周期调用
  */
 void Chass_NavigationControl(void)
 {
+    static uint32_t nav_begin_tick = 0;   /* 本次导航开始时刻 */
+    static uint32_t nav_hb_tick = 0;      /* 上次心跳打印时刻 */
     Navigation_State_t prev_state = navigation_state;
 
     switch (navigation_state) {
@@ -85,6 +94,32 @@ void Chass_NavigationControl(void)
         default:
             Navigation_IDLE_Func();
             break;
+    }
+
+    /* 刚离开 IDLE 进入导航态：记录起始时刻 */
+    if (prev_state == NAVIGATION_STATE_IDLE && navigation_state != NAVIGATION_STATE_IDLE) {
+        nav_begin_tick = HAL_GetTick();
+        nav_hb_tick = HAL_GetTick();
+    }
+
+    /* 导航中：超时兜底 + 心跳诊断 */
+    if (navigation_state != NAVIGATION_STATE_IDLE) {
+        uint32_t elapsed = HAL_GetTick() - nav_begin_tick;
+
+        if (elapsed > NAV_MOVE_TIMEOUT_MS) {
+            printf("[NAV] move timeout %dms, force idle (state=%d)\r\n",
+                   NAV_MOVE_TIMEOUT_MS, navigation_state);
+            Chass_SetSpeed(0.0f, 0.0f);
+            navigation_state = NAVIGATION_STATE_IDLE;
+        } else if (HAL_GetTick() - nav_hb_tick > NAV_HEARTBEAT_MS) {
+            nav_hb_tick = HAL_GetTick();
+            float dx = target.x - g_robot_pos.x;
+            float dy = target.y - g_robot_pos.y;
+            float dist = sqrtf(dx * dx + dy * dy);
+            printf("[NAV] hb state=%d dist=%.3f yaw=%.2f target=(%.2f,%.2f,%.2f)\r\n",
+                   navigation_state, dist, g_robot_pos.yaw * 57.29578f,
+                   target.x, target.y, target.yaw);
+        }
     }
 
     /* 从非 IDLE 回到 IDLE → 通知阻塞等待的 application */
@@ -137,11 +172,26 @@ bool NavigationISFree(void)
 /**
  * @brief 阻塞等待导航完成（不忙等，让出 CPU）
  * @param timeout_ms  超时时间 (ms)，portMAX_DELAY = 无限等
+ * @return true 收到完成信号，false 超时
  */
-void NavigationWaitDone(uint32_t timeout_ms)
+bool NavigationWaitDone(uint32_t timeout_ms)
+{
+    if (nav_done_sem == NULL) {
+        return false;
+    }
+    /* portMAX_DELAY 直接作为 tick 传给 xSemaphoreTake，不要再过 pdMS_TO_TICKS，
+     * 否则会溢出成约 71 分钟的错误等待时长 */
+    TickType_t ticks = (timeout_ms == portMAX_DELAY)
+                       ? portMAX_DELAY : pdMS_TO_TICKS(timeout_ms);
+    return xSemaphoreTake(nav_done_sem, ticks) == pdTRUE;
+}
+
+/* 清掉可能残留的历史完成信号（上次导航超时中止后遗留），供下次运行前复位 */
+void NavigationResetNotify(void)
 {
     if (nav_done_sem != NULL) {
-        xSemaphoreTake(nav_done_sem, pdMS_TO_TICKS(timeout_ms));
+        while (xSemaphoreTake(nav_done_sem, 0) == pdTRUE) {
+        }
     }
 }
 
@@ -224,6 +274,7 @@ static void Navigation_TALIGN_Func(void)
             return;
         }
         TalingYaw = atan2f(dy, dx);
+        printf("[NAV] TaingYaw = %.3f \r\n",TalingYaw);
         last_time = HAL_GetTick();
         first = false;
     }
@@ -281,7 +332,7 @@ static void Navigation_TALIGN_Func(void)
 #define MOVE_LINEAR_SPEED    0.3f    // 巡航线速度 (m/s)
 #define MOVE_ANGULAR_KP      1.5f    // 航向比例系数
 #define MOVE_ANGULAR_KD      0.1f    // 航向微分系数
-#define MOVE_ARRIVE_DIST     0.02f   // 到达判定距离 (m)
+#define MOVE_ARRIVE_DIST     0.03f   // 到达判定距离 (m)
 #define MOVE_MIN_LINEAR      0.02f   // 最小线速度 (减速时)
 #define MOVE_MAX_ANGULAR     0.8f    // 最大角速度 (rad/s)
 
@@ -365,7 +416,7 @@ static void Navigation_MOVING_Func(void)
 #define ARRIVED_ANGULAR_KP      2.0f    // 航向比例系数
 #define ARRIVED_ANGULAR_KD      0.1f    // 航向微分系数
 #define ARRIVED_MAX_ANGULAR     0.6f    // 微调最大角速度 (rad/s)
-#define ARRIVED_ERR_THRESH      0.02f   // 对准完成阈值 (rad)
+#define ARRIVED_ERR_THRESH      0.01f   // 对准完成阈值 (rad)
 
 /**
  * @brief 到达后的航向微调，完成后自动切回 IDLE

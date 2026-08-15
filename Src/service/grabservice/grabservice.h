@@ -2,6 +2,7 @@
 #define _GRAB_SERVICE_H_
 
 #include <stdint.h>
+#include <stdbool.h>
 #include "freertos.h"
 #include "task.h"
 #include "queue.h"
@@ -12,6 +13,9 @@
 extern SemaphoreHandle_t g_grab_done_sem;
 
 void CreateGrabACTask(UBaseType_t priority, UBaseType_t stack_size);
-void GrabNotifyWait(uint32_t timeout_ms);
+/* 阻塞等待抓取完成，返回 true 表示收到完成信号，false 表示超时 */
+bool GrabNotifyWait(uint32_t timeout_ms);
+/* 清掉残留的完成信号，供一次运行开始前复位 */
+void GrabResetNotify(void);
 
 #endif
