@@ -278,12 +278,21 @@ static void Navigation_TALIGN_Func(void)
 
 /*------------------ 直线巡航状态 (MOVING) ------------------*/
 
-#define MOVE_LINEAR_SPEED    0.3f    // 巡航线速度 (m/s)
-#define MOVE_ANGULAR_KP      1.5f    // 航向比例系数
-#define MOVE_ANGULAR_KD      0.1f    // 航向微分系数
-#define MOVE_ARRIVE_DIST     0.02f   // 到达判定距离 (m)
-#define MOVE_MIN_LINEAR      0.02f   // 最小线速度 (减速时)
-#define MOVE_MAX_ANGULAR     0.8f    // 最大角速度 (rad/s)
+/* ===== 前进跑点调参区 =====
+ * KP：回正力度，太大会左右摆；太小则回正慢。
+ * KD：抑制快速摆动，但陀螺仪受碰撞时容易产生尖峰，首轮测试先设为 0。
+ * DEADBAND：小于该角度不纠偏，避免陀螺仪静态抖动。
+ * CORRECTION_RATIO：纠偏差速最多占当前线速度的比例，0.60 表示较慢一侧
+ *                   仍至少保留 40% 的前进速度，不会因回正而反转。
+ */
+#define MOVE_LINEAR_SPEED       0.30f       // 巡航线速度 (m/s)
+#define MOVE_ANGULAR_KP         1.00f       // 前进航向 P 参数：建议 0.6~1.5
+#define MOVE_ANGULAR_KD         0.00f       // 前进航向 D 参数：建议 0~0.05
+#define MOVE_HEADING_DEADBAND   0.0174533f  // 1 度 (rad)
+#define MOVE_CORRECTION_RATIO   0.60f       // 纠偏差速/线速度上限比例
+#define MOVE_ARRIVE_DIST        0.02f       // 到达判定距离 (m)
+#define MOVE_MIN_LINEAR         0.04f       // 减速区最低线速度 (m/s)
+#define MOVE_MAX_ANGULAR        0.8f        // 绝对最大角速度 (rad/s)
 
 static void Navigation_MOVING_Func(void)
 {
@@ -322,6 +331,13 @@ static void Navigation_MOVING_Func(void)
         err += TWO_PI;
     }
 
+    /* 小角度死区：静止抖动不参与回正。 */
+    float control_err = err;
+    bool heading_in_deadband = (fabsf(control_err) < MOVE_HEADING_DEADBAND);
+    if (heading_in_deadband) {
+        control_err = 0.0f;
+    }
+
     // 5. 时间间隔
     uint32_t now = HAL_GetTick();
     float dt = (now - last_time) / 1000.0f;
@@ -331,11 +347,11 @@ static void Navigation_MOVING_Func(void)
         dt = 0.01f;
     }
 
-    // 6. 微分项
-    float derivative = (err - last_err) / dt;
+    // 6. 微分项；进入死区时直接清零，避免死区边界产生一次尖峰。
+    float derivative = heading_in_deadband ? 0.0f : (control_err - last_err) / dt;
 
     // 7. PD 控制输出角速度
-    float angular_speed = MOVE_ANGULAR_KP * err + MOVE_ANGULAR_KD * derivative;
+    float angular_speed = MOVE_ANGULAR_KP * control_err + MOVE_ANGULAR_KD * derivative;
     if (angular_speed > MOVE_MAX_ANGULAR) {
         angular_speed = MOVE_MAX_ANGULAR;
     } else if (angular_speed < -MOVE_MAX_ANGULAR) {
@@ -352,11 +368,24 @@ static void Navigation_MOVING_Func(void)
         }
     }
 
+    /*
+     * 低速时限制回正差速，防止 angular_speed * Wheel_L 大于 linear_speed，
+     * 造成一侧车轮停止甚至反转。受到碰撞后仍优先向目标前进，而不是原地纠偏。
+     */
+    float speed_limited_omega = MOVE_CORRECTION_RATIO * fabsf(linear_speed) / Wheel_L;
+    float angular_limit = (speed_limited_omega < MOVE_MAX_ANGULAR)
+                          ? speed_limited_omega : MOVE_MAX_ANGULAR;
+    if (angular_speed > angular_limit) {
+        angular_speed = angular_limit;
+    } else if (angular_speed < -angular_limit) {
+        angular_speed = -angular_limit;
+    }
+
     // 9. 执行速度
     Chass_SetSpeed(linear_speed, angular_speed);
 
     // 10. 更新状态
-    last_err = err;
+    last_err = control_err;
     last_time = now;
 }
 
