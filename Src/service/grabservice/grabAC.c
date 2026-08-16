@@ -23,7 +23,7 @@
 /* ===== 状态机 ===== */
 enum GrabState_e {
     G_IDLE = 0,
-    G_DECIDE,            // 拿到类型后查 decision_queue 决策（need_decision=1 时）
+    G_DECIDE,            // 已弃用：C区改用 MCU 侧 fruit_type 匹配，不再查 decision_queue
     G_DETECT_MOVE,       // 移动到临时高度 TEMP_Z
     G_DETECT_DESCEND,    // 下降到观察高度 DETECT_Z
     G_GET_TYPE,          // 查询水果种类和成熟度
@@ -52,15 +52,24 @@ static float   g_grab_xy[2]   = {0}; // 抓取时的目标 x,y
 static uint8_t g_no_detect_count = 0;   // 连续无检测计数
 static uint8_t g_pitch_adj_step = 0;    // pitch 调整步数 (0=未调整)
 static struct ObjMessage_t g_fruit;     // 暂存水果种类，供播报
-static uint8_t  g_need_decision = 0;    // 本次请求是否先查 decision_queue 决策
+static uint8_t  g_need_decision = 0;    // 1=C区按种类匹配，0=A区直接抓
+static uint8_t  g_fruit_type = 0;       // 期望水果种类 (FRUIT_*)，仅 C区有效
 static uint8_t  g_decide_retry  = 0;    // 决策重试计数
 static uint32_t g_voice_wait_enter = 0; // 进入 G_VOICE_WAIT 的时刻(ms)
+static uint8_t  g_swing_step = 0;       // 无目标时 J0 摆动步数（0=未开始）
+static float    g_j0_swing_ref = 0.0f;  // 进入摆动时的 J0 参考角
 #define GRAB_MAX_RETRY 3
 #define DECIDE_RETRY_MAX 5               // 决策重试总上限（含 timeout / QR_NOT_READY / NO_TARGET）
 #define NO_DETECT_THRESH  3              // 连续无检测阈值，触发 pitch 调整
 #define VISION_RETRY_MAX  30             // K230 无应答重试上限（100ms×30≈3s）
 #define PITCH_ADJ_MAX     4              // 无检测时 pitch 调整步数上限
 #define VOICE_WAIT_TIMEOUT_MS 10000      // 播报等待超时，超时终止播报
+
+/* J0 无目标摆动搜索：由大到小左右扫，找目标 */
+#define SWING_MAX_STEPS   6
+static const float SWING_ANGLES[SWING_MAX_STEPS] = {
+    0.3f, -0.3f, 0.15f, -0.15f, 0.05f, -0.05f
+};
 
 /* ===== 辅助：发起运动 + 切状态 ===== */
 static inline void ArmReqThen(enum GrabState_e next,
@@ -86,9 +95,10 @@ static void GrabIdle(void)
     g_aim[0] = req.x;
     g_aim[1] = req.y;
     g_need_decision = req.need_decision;
+    g_fruit_type = req.fruit_type;
 
-    printf("[GRAB] target: x=%.3f y=%.3f decide=%u\r\n",
-           g_aim[0], g_aim[1], g_need_decision);
+    printf("[GRAB] target: x=%.3f y=%.3f decide=%u type=%u\r\n",
+           g_aim[0], g_aim[1], g_need_decision, g_fruit_type);
 
     // 限幅：太远拒绝，太近拉到 0.18m
     float r = sqrtf(g_aim[0]*g_aim[0] + g_aim[1]*g_aim[1]);
@@ -111,6 +121,7 @@ static void GrabIdle(void)
     g_voice_wait_enter = 0;
     g_no_detect_count = 0;
     g_pitch_adj_step  = 0;
+    g_swing_step = 0;
 
     // 机械臂先延伸到目标上方；决策（是否抓）在拿到类型之后再判断
     ArmReqThen(G_DETECT_MOVE,
@@ -240,13 +251,39 @@ static void GrabGetType(void)
 
         uint8_t lable = g_fruit.lable;
 
-        /* OBJ_NO_TARGET (0xFF)：无目标，不播报，直接回安全位 */
+        /* OBJ_NO_TARGET (0xFF)：无目标 → 不急着退出，先摆动 J0 左右扫找果子 */
         if (lable == 0xFF) {
-            printf("[GRAB] no target, skip\r\n");
-            ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
-                       STRATEGY_NONE_STRATEGY);
+            if (g_swing_step == 0) {
+                g_j0_swing_ref = GetJoint(0)->read_angle();  // 记录进入摆动时的参考角
+            }
+            g_swing_step++;
+            if (g_swing_step > SWING_MAX_STEPS) {
+                printf("[GRAB] no target after %d swings, give up\r\n",
+                       SWING_MAX_STEPS);
+                g_swing_step = 0;
+                ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
+                           STRATEGY_NONE_STRATEGY);
+                return;
+            }
+
+            joint_t* j0 = GetJoint(0);
+            float new_j1 = g_j0_swing_ref + SWING_ANGLES[g_swing_step - 1];
+            if (new_j1 < j0->joint_min) new_j1 = j0->joint_min;
+            if (new_j1 > j0->joint_max) new_j1 = j0->joint_max;
+            j0->write_angle(new_j1);
+            printf("[GRAB] no target, swing J0 step=%d → %.3f\r\n",
+                   g_swing_step, new_j1);
+            vTaskDelay(pdMS_TO_TICKS(300));
+
+            /* 清掉可能残留的旧 TYPE 响应，重发 TYPE，留在本状态继续等新结果 */
+            while (xQueueReceive(obj_type_queue, &g_fruit, 0) == pdTRUE) {}
+            uint8_t cmd = K230_GET_TYPE;
+            xQueueSend(k230_cmd_tx_queue, &cmd, 0);
             return;
         }
+
+        /* 有目标：重置摆动步数，下次无目标重新从参考角扫 */
+        g_swing_step = 0;
 
         /* 推到播报队列（有目标才播报） */
         if (grab_c_voice_queue != NULL) {
@@ -272,17 +309,27 @@ static void GrabGetType(void)
         g_fruit.name[0] = '\0';
     }
 
-    /* 拿到类型后：C区再问一次是否抓取，A区直接进入视觉微调 */
-    if (g_need_decision) {
-        uint8_t cmd = K230_GET_DECISION;
-        xQueueSend(k230_cmd_tx_queue, &cmd, 0);
-        g_state = G_DECIDE;
-    } else {
-        g_look_flush = true;
+    /* 拿到类型后：C区按期望种类匹配（坏果直接抓），A区直接进入视觉微调。
+     * 原来的 CMD5(decision_queue) 决策已弃用，改由 MCU 侧比对种类。 */
+    if (g_need_decision && !(g_fruit.lable & OBJ_GOOFF)) {
+        uint8_t detected = FruitNameToCode(g_fruit.name);
+        if (detected != g_fruit_type) {
+            printf("[GRAB] wrong type: detected=%d expected=%d, skip\r\n",
+                   detected, g_fruit_type);
+            ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
+                       STRATEGY_NONE_STRATEGY);
+            return;
+        }
+        printf("[GRAB] type match: detected=%d expected=%d\r\n",
+               detected, g_fruit_type);
+    }
+
+    g_look_flush = true;
+    {
         uint8_t cmd = K230_GET_DXDY;
         xQueueSend(k230_cmd_tx_queue, &cmd, 0);
-        g_state = G_DETECT_LOOK;
     }
+    g_state = G_DETECT_LOOK;
 }
 
 static void GrabDetectLook(void)

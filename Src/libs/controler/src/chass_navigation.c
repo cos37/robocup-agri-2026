@@ -413,10 +413,13 @@ static void Navigation_MOVING_Func(void)
 
 /*------------------ 到达微调状态 (ARRIVED) ------------------*/
 
-#define ARRIVED_ANGULAR_KP      2.0f    // 航向比例系数
+#define ARRIVED_ANGULAR_KP      2.8f    // 航向比例系数（与 ALIGN 对齐，避免小误差时输出过小）
 #define ARRIVED_ANGULAR_KD      0.1f    // 航向微分系数
 #define ARRIVED_MAX_ANGULAR     0.6f    // 微调最大角速度 (rad/s)
-#define ARRIVED_ERR_THRESH      0.01f   // 对准完成阈值 (rad)
+/* 对准完成阈值：原 0.01rad(0.57°)太紧。误差降到 0.6° 左右时 PD 输出只剩约 0.9RPM，
+ * 落在电机低速死区里停住，永远到不了目标 → 卡死直到 20s 超时中止。
+ * 放宽到与 ALIGN 一致的 0.03rad(1.7°)，在进入死区前就判到达。 */
+#define ARRIVED_ERR_THRESH      0.03f   // 对准完成阈值 (rad)
 
 /**
  * @brief 到达后的航向微调，完成后自动切回 IDLE

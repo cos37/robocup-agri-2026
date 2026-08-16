@@ -114,7 +114,7 @@ void AppInit(void)
     pC[8] = POSITION(1.45f, -2.61f,  -3.14f);
     pC[9] = POSITION(0.95f, -2.61f,  -3.14f);
     pC[10] = POSITION(0.45f, -2.61f, -3.14f);
-    pC[11] = POSITION(0.35f, -3.1f, -3.14f);
+    pC[11] = POSITION(0.35f, -3.1f, -PI);
 
     NavSimpefyInit();   // 初始化 C 区导航链表（环形链表 + 当前节点）
 }
@@ -172,7 +172,7 @@ void AppA(void)
             return;
         }
 
-        struct GrabReq_t req = {0.0f, 0.32f, 0};   // 直接抓（A区）
+        struct GrabReq_t req = {0.0f, 0.32f, 0, 0};   // 直接抓（A区，fruit_type 不用）
         xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
         if (!GrabNotifyWait(GRAB_TIMEOUT_MS)) {   // 阻塞等待抓取完成通知
             printf("[APP] A grab timeout, abort\r\n");
@@ -207,6 +207,7 @@ void AppC(void)
     static uint8_t appCState = 0;
     static uint8_t nav_group[8] = {0};
     static uint8_t nav_group_len = 0;
+    static uint8_t fruit_types[8] = {0};  // 与 nav_group 一一对应的水果种类
     static struct QRPositionMessage_t qr_msg;
     static TickType_t qr_start_tick = 0;
     static int8_t base_dir = 1;
@@ -282,11 +283,17 @@ void AppC(void)
     }
 
     case 3:
-        // 把二维码位置数据存进 nav_group
+        // 把二维码位置 + 种类数据存进 nav_group / fruit_types
         nav_group_len = (qr_msg.count < 8) ? qr_msg.count : 8;
         for (uint8_t i = 0; i < nav_group_len; i++) {
             nav_group[i] = qr_msg.positions[i];
+            fruit_types[i] = qr_msg.types[i];
         }
+        printf("[APP] C QR: %d fruits:", nav_group_len);
+        for (uint8_t i = 0; i < nav_group_len; i++) {
+            printf(" %d(t=%d)", nav_group[i], fruit_types[i]);
+        }
+        printf("\r\n");
         appCState = 4;
         break;
 
@@ -329,7 +336,7 @@ void AppC(void)
                 // 中间：w 在 rightGruop(y=-2.61)→往左(+)，在 LeftGruop(y=-1.90)→往右(-)
                 grab_y = (w->y < -2.0f) ? 0.32f : -0.32f;
             }
-            struct GrabReq_t req = {0.0f, grab_y, 1};
+            struct GrabReq_t req = {0.0f, grab_y, 1, fruit_types[k]};
             xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
             if (!GrabNotifyWait(GRAB_TIMEOUT_MS)) {
                 printf("[APP] C grab timeout, abort\r\n");

@@ -68,6 +68,16 @@ static inline void parse_get_type(const uint8_t *data, uint8_t name_len, struct 
     msg->k230pack.name_state = obj;
 }
 
+static inline void parse_get_qr(const uint8_t *data, struct K230Message_t *msg) {
+    struct QRPositionMessage_t qr;
+    qr.count = 8;
+    for (uint8_t i = 0; i < 8; i++) {
+        qr.positions[i] = data[i];     // 位置[0..7]
+        qr.types[i] = data[8 + i];     // 种类[0..7]
+    }
+    msg->k230pack.qr_positions = qr;
+}
+
 
 
 /**
@@ -104,10 +114,10 @@ void K230ListenCB(void) {
                     rx_count = 0;         // 用于计数已收字节（包括 lable）
                     break;
                 case K230_GET_QR:
-                    // 变长命令，第一字节=count，后续 count 字节=位置编号
-                    rx_expected_len = 0; // 不使用，变长
+                    // 固定 16 字节：8 位置 + 8 种类
+                    rx_expected_len = 16;
                     rx_state = 2;
-                    rx_count = 0;         // 0=等待 count 字节
+                    rx_count = 0;
                     break;
                 case K230_GET_DECISION:
                     rx_expected_len = 1;  // 固定 1 字节
@@ -148,30 +158,21 @@ void K230ListenCB(void) {
                     }
                 }
             } else if (rx_cmd == K230_GET_QR) {
-                // -------- QR 变长命令处理：第一字节=count，后续count字节=位置编号 --------
-                if (rx_count == 0) {
-                    uint8_t qr_count = rx_buff;
-                    rx_data[rx_count++] = qr_count;
-                    if (qr_count == 0) {
-                        // count=0 表示 QR 扫描失败/超时
-                        struct K230Message_t msg;
-                        msg.type = K230_GET_QR;
-                        msg.k230pack.qr_positions.count = 0;
-                        xQueueSendFromISR(k230_message_rx_queue, &msg, &xHigherPriorityTaskWoken);
-                        portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
-                        rx_state = 0;
-                    }
+                // -------- QR 固定 16 字节：8 位置 + 8 种类 --------
+                if (rx_count == 0 && rx_buff == 0x00) {
+                    // 首字节 0x00 表示扫码失败/超时（位置编号从 1 开始，0 非法）
+                    struct K230Message_t msg;
+                    msg.type = K230_GET_QR;
+                    msg.k230pack.qr_positions.count = 0;
+                    xQueueSendFromISR(k230_message_rx_queue, &msg, &xHigherPriorityTaskWoken);
+                    portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+                    rx_state = 0;
                 } else {
                     rx_data[rx_count++] = rx_buff;
-                    uint8_t qr_count = rx_data[0];
-                    if (rx_count >= 1 + qr_count) {
+                    if (rx_count >= 16) {
                         struct K230Message_t msg;
                         msg.type = K230_GET_QR;
-                        msg.k230pack.qr_positions.count = qr_count;
-                        uint8_t limit = (qr_count < 12) ? qr_count : 12;
-                        for (uint8_t i = 0; i < limit; i++) {
-                            msg.k230pack.qr_positions.positions[i] = rx_data[1 + i];
-                        }
+                        parse_get_qr(rx_data, &msg);
                         xQueueSendFromISR(k230_message_rx_queue, &msg, &xHigherPriorityTaskWoken);
                         portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
                         rx_state = 0;
@@ -274,6 +275,9 @@ void K230ListenAndSendTask(void* parm)
                 printf("QR: count=%d pos=", raw_message.k230pack.qr_positions.count);
                 for (uint8_t i = 0; i < raw_message.k230pack.qr_positions.count; i++)
                     printf("%d ", raw_message.k230pack.qr_positions.positions[i]);
+                printf("type=");
+                for (uint8_t i = 0; i < raw_message.k230pack.qr_positions.count; i++)
+                    printf("%d ", raw_message.k230pack.qr_positions.types[i]);
                 printf("\r\n");
                 #endif
                 break;
