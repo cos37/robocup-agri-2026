@@ -10,19 +10,16 @@
 #include "voice.h"
 
 /* ===== 常量配置 ===== */
-#define DETECT_Z       0.10f    // Arm 原始观察高度 (base 系)
 #define TEMP_Z         0.20f    // Arm 原始观察前临时高度 (base 系)
-#define GRAB_Z         0.07f    // Arm 原始抓取高度
 #define RELEASE_Z       0.18f    // 释放高度（跟随上游最新参数）
-#define DETECT_PITCH   1.0472f  // Arm 原始观察姿态 (60°)
 #define RELEASE_PITCH  1.0472f  // 释放姿态保持原值 (60°)
 #define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
+#define RETRY_PITCH   1.0472f  // 保留原有重试过渡姿态
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
 #define SAFE_Z         0.18f    // 安全高度
 #define PIXEL_THRESH   100      // X方向像素对准阈值
 
-/* 二号车 A 区实测点（2026-08-16）。
- * A 区请求 need_decision=0；C 区参数继续使用通用值，等待后续实测。 */
+/* 二号车 A 区实测点（2026-08-16）。A 区请求 need_decision=0。 */
 #define A_OBSERVE_X       0.0f
 #define A_OBSERVE_Y_ABS   0.24f
 #define A_OBSERVE_Z       0.10f
@@ -31,6 +28,16 @@
 #define A_GRAB_Y_ABS      0.41f
 #define A_GRAB_Z          0.0f
 #define A_GRAB_PITCH      0.0f
+
+/* 二号车 C 区实测点（2026-08-17）。C 区请求 need_decision=1。
+ * Y 的正负由本次目标所在侧决定；视觉微调 J1 后按实测半径抓取。 */
+#define C_OBSERVE_X       0.0f
+#define C_OBSERVE_Y_ABS   0.20f
+#define C_OBSERVE_Z       0.05f
+#define C_OBSERVE_PITCH   1.10f
+#define C_GRAB_RADIUS     0.37f
+#define C_GRAB_Z          0.0f
+#define C_GRAB_PITCH      0.0f
 
 /* ===== 状态机 ===== */
 enum GrabState_e {
@@ -82,10 +89,10 @@ static inline void GetObservePoint(float *x, float *y, float *z, float *pitch)
         *z = A_OBSERVE_Z;
         *pitch = A_OBSERVE_PITCH;
     } else {
-        *x = g_aim[0];
-        *y = g_aim[1];
-        *z = DETECT_Z;
-        *pitch = DETECT_PITCH;
+        *x = C_OBSERVE_X;
+        *y = (g_aim[1] < 0.0f) ? -C_OBSERVE_Y_ABS : C_OBSERVE_Y_ABS;
+        *z = C_OBSERVE_Z;
+        *pitch = C_OBSERVE_PITCH;
     }
 }
 
@@ -214,7 +221,7 @@ static void GrabDetectMove(void)
                ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
         ArmClearError();
         if (++g_grab_retry < GRAB_MAX_RETRY) {
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
+            ArmReq(g_aim[0], g_aim[1], TEMP_Z, RETRY_PITCH,
                    STRATEGY_NONE_STRATEGY);
         } else {
             g_state = G_IDLE;
@@ -352,8 +359,11 @@ static void GrabDetectLook(void)
         if (g_no_detect_count >= NO_DETECT_THRESH) {
             g_no_detect_count = 0;
             /* 只使用实测安全的观察姿态，不再自动改变 J4 俯仰角。 */
+            const float observe_pitch = (g_need_decision == 0U)
+                                            ? A_OBSERVE_PITCH
+                                            : C_OBSERVE_PITCH;
             printf("[GRAB] no detect %d times, keep observe pitch %.3f\r\n",
-                   NO_DETECT_THRESH, DETECT_PITCH);
+                   NO_DETECT_THRESH, observe_pitch);
         }
         // 重发 K230 请求
         uint8_t cmd = K230_GET_DXDY;
@@ -377,10 +387,10 @@ static void GrabDetectLook(void)
             tpitch = A_GRAB_PITCH;
         } else {
             float j1_ang = GetJoint(0)->read_angle();
-            tx = 0.41f * cosf(j1_ang);
-            ty = 0.41f * sinf(j1_ang);
-            tz = GRAB_Z;
-            tpitch = GRAB_PITCH;
+            tx = C_GRAB_RADIUS * cosf(j1_ang);
+            ty = C_GRAB_RADIUS * sinf(j1_ang);
+            tz = C_GRAB_Z;
+            tpitch = C_GRAB_PITCH;
         }
         printf("[GRAB] aligned, move to x=%.3f y=%.3f z=%.3f\r\n",
                tx, ty, tz);
@@ -427,7 +437,7 @@ static void GrabWait(void)
             // 从检测阶段重新开始
             g_vision_retry = 0;
             g_look_flush = true;
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
+            ArmReq(g_aim[0], g_aim[1], TEMP_Z, RETRY_PITCH,
                    STRATEGY_NONE_STRATEGY);
             g_state = G_DETECT_MOVE;
         } else {
@@ -447,7 +457,7 @@ static void GrabLiftWait(void)
         if (++g_grab_retry < GRAB_MAX_RETRY) {
             g_vision_retry = 0;
             g_look_flush = true;
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
+            ArmReq(g_aim[0], g_aim[1], TEMP_Z, RETRY_PITCH,
                    STRATEGY_NONE_STRATEGY);
             g_state = G_DETECT_MOVE;
         } else {
