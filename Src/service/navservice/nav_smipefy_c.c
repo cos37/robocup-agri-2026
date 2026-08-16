@@ -15,6 +15,20 @@
 #define PI 3.14159265f
 #endif
 
+/* C 区实测导航地图（2026-08-16），位置单位 m，yaw 单位 rad。 */
+#define C_NEAR_ROW_Y          (-1.94f)
+#define C_FAR_ROW_Y           (-2.68f)
+#define C_NEAR_FIRST_X        0.545f
+#define C_FAR_FIRST_X         1.95f
+#define C_WORK_POINT_STEP_X   0.50f
+#define C_TURN_X              2.45f
+#define C_LEFT_TURN_X         0.06f
+
+/* 二维码扫描位保持原参数，不属于实测地图中的左端转弯点。 */
+#define C_QR_X                0.06f
+#define C_QR_Y                (-2.61f)
+#define C_QR_YAW              (-PI / 2.0f)
+
 /* ===================================================================
  * 环形链表节点定义（C区 8 个点 + temp + qr）
  *
@@ -35,6 +49,7 @@ static struct NavListItem rightGruop[4] = {0};
 static struct NavListItem QR_Point = {0};
 static struct NavListItem TempNode  = {0};
 static struct NavListItem UpPoint[2] = {0};
+static struct NavListItem LeftTurnPoint = {0};
 
 /* 当前小车所在链表节点（上次到达的路点） */
 static struct NavListItem* current_node = NULL;
@@ -49,38 +64,48 @@ void NavSimpefyInit(void)
     CreateNavListItemStatic(&head);
 
     /* 第一个点 TEMP */
-    TempNode.x = 0.0f;
-    TempNode.y = -1.90f;
+    TempNode.x = C_LEFT_TURN_X;
+    TempNode.y = C_NEAR_ROW_Y;
+    TempNode.yaw = 0.0f;
     AddNavListItemTail(&head, &TempNode);
 
-    /* 左侧抓取节点 (x = 0.045, 0.545, 1.045, 1.545) */
+    /* 左列抓取节点 (x = 0.545, 1.045, 1.545, 2.045) */
     for (int i = 0; i < 4; i++) {
         p = &LeftGruop[i];
-        p->x = 0.045f + 0.5f * i;
-        p->y = -1.90f;
+        p->x = C_NEAR_FIRST_X + C_WORK_POINT_STEP_X * i;
+        p->y = C_NEAR_ROW_Y;
+        p->yaw = 0.0f;
         AddNavListItemTail(&head, p);
     }
 
-    /* 上侧两个点 (2.45, -1.90) → (2.45, -2.61) */
+    /* 上侧两个转弯点 (2.45, -1.94) → (2.45, -2.68) */
     for (int i = 0; i < 2; i++) {
         p = &UpPoint[i];
-        p->x = 2.45f;
-        p->y = -1.90f - i * 0.71f;
+        p->x = C_TURN_X;
+        p->y = (i == 0) ? C_NEAR_ROW_Y : C_FAR_ROW_Y;
+        p->yaw = (i == 0) ? 0.0f : -PI;
         AddNavListItemTail(&head, p);
     }
 
-    /* 右侧抓取节点 (x = 1.95, 1.45, 0.95, 0.45)，在下面一行 y=-2.61 */
+    /* 右列抓取节点 (x = 1.95, 1.45, 0.95, 0.45)，y=-2.68 */
     for (int i = 0; i < 4; i++) {
         p = &rightGruop[i];
-        p->x = 2.45f - 0.5f * (i + 1);
-        p->y = -2.61f;
+        p->x = C_FAR_FIRST_X - C_WORK_POINT_STEP_X * i;
+        p->y = C_FAR_ROW_Y;
+        p->yaw = -PI;
         AddNavListItemTail(&head, p);
     }
 
-    /* QR 点：扫二维码时朝向 -pi/2，其余路点统一朝向 0.0f */
-    QR_Point.x = 0.0f;
-    QR_Point.y = -2.61f;
-    QR_Point.yaw = -PI / 2.0f;
+    /* 远排左端转弯点：这不是二维码扫描点。 */
+    LeftTurnPoint.x = C_LEFT_TURN_X;
+    LeftTurnPoint.y = C_FAR_ROW_Y;
+    LeftTurnPoint.yaw = -PI;
+    AddNavListItemTail(&head, &LeftTurnPoint);
+
+    /* 二维码扫描点保持原位置和朝向。 */
+    QR_Point.x = C_QR_X;
+    QR_Point.y = C_QR_Y;
+    QR_Point.yaw = C_QR_YAW;
     AddNavListItemTail(&head, &QR_Point);
 
     /* 初始当前位置为 TEMP */

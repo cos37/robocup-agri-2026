@@ -9,29 +9,6 @@
 #include "semphr.h"
 #include "voice.h"
 
-/* ===== 常量配置 ===== */
-#define DETECT_Z       0.10f    // Arm 原始观察高度 (base 系)
-#define TEMP_Z         0.20f    // Arm 原始观察前临时高度 (base 系)
-#define GRAB_Z         0.07f    // Arm 原始抓取高度
-#define RELEASE_Z       0.18f    // 释放高度（跟随上游最新参数）
-#define DETECT_PITCH   1.0472f  // Arm 原始观察姿态 (60°)
-#define RELEASE_PITCH  1.0472f  // 释放姿态保持原值 (60°)
-#define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
-#define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
-#define SAFE_Z         0.18f    // 安全高度
-#define PIXEL_THRESH   100      // X方向像素对准阈值
-
-/* 二号车 A 区实测点（2026-08-16）。
- * A 区请求 need_decision=0；C 区参数继续使用通用值，等待后续实测。 */
-#define A_OBSERVE_X       0.0f
-#define A_OBSERVE_Y_ABS   0.24f
-#define A_OBSERVE_Z       0.10f
-#define A_OBSERVE_PITCH   1.20f
-#define A_GRAB_X          0.0f
-#define A_GRAB_Y_ABS      0.41f
-#define A_GRAB_Z          0.0f
-#define A_GRAB_PITCH      0.0f
-
 /* ===== 状态机 ===== */
 enum GrabState_e {
     G_IDLE = 0,
@@ -82,11 +59,43 @@ static inline void GetObservePoint(float *x, float *y, float *z, float *pitch)
         *z = A_OBSERVE_Z;
         *pitch = A_OBSERVE_PITCH;
     } else {
-        *x = g_aim[0];
-        *y = g_aim[1];
-        *z = DETECT_Z;
-        *pitch = DETECT_PITCH;
+        *x = C_OBSERVE_X;
+        *y = (g_aim[1] < 0.0f) ? -C_OBSERVE_Y_ABS : C_OBSERVE_Y_ABS;
+        *z = C_OBSERVE_Z;
+        *pitch = C_OBSERVE_PITCH;
     }
+}
+
+static inline float GetTempZ(void)
+{
+    return (g_need_decision == 0U) ? A_TEMP_Z : C_TEMP_Z;
+}
+
+static inline float GetTempPitch(void)
+{
+    return (g_need_decision == 0U) ? A_TEMP_PITCH : C_TEMP_PITCH;
+}
+
+static inline float GetRetryPitch(void)
+{
+    return (g_need_decision == 0U) ? A_RETRY_PITCH : C_RETRY_PITCH;
+}
+
+static inline int GetPixelThreshold(void)
+{
+    return (g_need_decision == 0U) ? A_PIXEL_THRESH : C_PIXEL_THRESH;
+}
+
+static inline void GrabOpenByZone(void)
+{
+    set_servo_angle((g_need_decision == 0U) ?
+                    A_GRIP_OPEN_ANGLE : C_GRIP_OPEN_ANGLE);
+}
+
+static inline void GrabCloseByZone(void)
+{
+    set_servo_angle((g_need_decision == 0U) ?
+                    A_GRIP_CLOSE_ANGLE : C_GRIP_CLOSE_ANGLE);
 }
 
 /* ===== 辅助：发起运动 + 切状态 ===== */
@@ -117,13 +126,18 @@ static void GrabIdle(void)
     printf("[GRAB] target: x=%.3f y=%.3f decide=%u\r\n",
            g_aim[0], g_aim[1], g_need_decision);
 
-    // 限幅：太远拒绝，太近拉到 0.18m
+    // 限幅：太远拒绝；A 区过近时仍拉到 0.18m。
+    // C 区观察位已实测为 0.13m，不能再被通用限幅改成 0.18m。
     float r = sqrtf(g_aim[0]*g_aim[0] + g_aim[1]*g_aim[1]);
     if (r > 0.45f) {
         printf("[GRAB] target too far (%.3f > 0.45)\r\n", r);
         return;  // 丢弃，保持 IDLE
     }
-    if (r < 0.18f) {
+    if (r < 0.01f) {
+        printf("[GRAB] target too close (%.3f)\r\n", r);
+        return;
+    }
+    if (g_need_decision == 0U && r < 0.18f) {
         g_aim[0] *= 0.18f / r;
         g_aim[1] *= 0.18f / r;
     }
@@ -137,7 +151,7 @@ static void GrabIdle(void)
 
     // 机械臂先延伸到目标上方；决策（是否抓）在拿到类型之后再判断
     ArmReqThen(G_DETECT_MOVE,
-               g_aim[0], g_aim[1], TEMP_Z, GRAB_PITCH,
+               g_aim[0], g_aim[1], GetTempZ(), GetTempPitch(),
                STRATEGY_NONE_STRATEGY);
 }
 
@@ -214,7 +228,7 @@ static void GrabDetectMove(void)
                ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
         ArmClearError();
         if (++g_grab_retry < GRAB_MAX_RETRY) {
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
+            ArmReq(g_aim[0], g_aim[1], GetTempZ(), GetRetryPitch(),
                    STRATEGY_NONE_STRATEGY);
         } else {
             g_state = G_IDLE;
@@ -226,7 +240,7 @@ static void GrabDetectDescend(void)
 {
     if (IsArmFree()) {
         // 到达观察高度，开夹爪，查询水果种类和成熟度
-        GrabOpen();
+        GrabOpenByZone();
         vTaskDelay(pdMS_TO_TICKS(400));
         uint8_t cmd = K230_GET_TYPE;
         xQueueSend(k230_cmd_tx_queue, &cmd, 0);
@@ -353,7 +367,8 @@ static void GrabDetectLook(void)
             g_no_detect_count = 0;
             /* 只使用实测安全的观察姿态，不再自动改变 J4 俯仰角。 */
             printf("[GRAB] no detect %d times, keep observe pitch %.3f\r\n",
-                   NO_DETECT_THRESH, DETECT_PITCH);
+                    NO_DETECT_THRESH,
+                    GetRetryPitch());
         }
         // 重发 K230 请求
         uint8_t cmd = K230_GET_DXDY;
@@ -365,7 +380,7 @@ static void GrabDetectLook(void)
     g_no_detect_count = 0;
 
     // X方向对准 → 抓取
-    if (abs(dx) < PIXEL_THRESH && dx != 0 && dy != 0) {
+    if (abs(dx) < GetPixelThreshold() && dx != 0 && dy != 0) {
         float tx;
         float ty;
         float tz;
@@ -377,10 +392,10 @@ static void GrabDetectLook(void)
             tpitch = A_GRAB_PITCH;
         } else {
             float j1_ang = GetJoint(0)->read_angle();
-            tx = 0.41f * cosf(j1_ang);
-            ty = 0.41f * sinf(j1_ang);
-            tz = GRAB_Z;
-            tpitch = GRAB_PITCH;
+            tx = C_GRAB_RADIUS * cosf(j1_ang);
+            ty = C_GRAB_RADIUS * sinf(j1_ang);
+            tz = C_GRAB_Z;
+            tpitch = C_GRAB_PITCH;
         }
         printf("[GRAB] aligned, move to x=%.3f y=%.3f z=%.3f\r\n",
                tx, ty, tz);
@@ -411,13 +426,15 @@ static void GrabDetectLook(void)
 static void GrabWait(void)
 {
     if (IsArmFree()) {
-        GrabClose();
+        GrabCloseByZone();
         vTaskDelay(pdMS_TO_TICKS(400));
         // 抓完直接用抓取目标坐标抬升，不依赖 FK
+        float lift_z = (g_need_decision == 0U) ? A_LIFT_Z : C_LIFT_Z;
+        float lift_pitch = (g_need_decision == 0U) ? A_LIFT_PITCH : C_LIFT_PITCH;
         printf("[GRAB] grip done, lift from (%.3f,%.3f) to z=%.3f\r\n",
-               g_grab_xy[0], g_grab_xy[1], SAFE_Z);
+               g_grab_xy[0], g_grab_xy[1], lift_z);
         ArmReqThen(G_GRAB_LIFT_WAIT,
-                   g_grab_xy[0], g_grab_xy[1], SAFE_Z, GRAB_PITCH,
+                   g_grab_xy[0], g_grab_xy[1], lift_z, lift_pitch,
                    STRATEGY_NONE_STRATEGY);
     } else if (ArmGetError() != ARM_ERR_NONE) {
         printf("[GRAB] grab error: %d, retry %d/%d\r\n",
@@ -427,7 +444,7 @@ static void GrabWait(void)
             // 从检测阶段重新开始
             g_vision_retry = 0;
             g_look_flush = true;
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
+            ArmReq(g_aim[0], g_aim[1], GetTempZ(), GetRetryPitch(),
                    STRATEGY_NONE_STRATEGY);
             g_state = G_DETECT_MOVE;
         } else {
@@ -447,7 +464,7 @@ static void GrabLiftWait(void)
         if (++g_grab_retry < GRAB_MAX_RETRY) {
             g_vision_retry = 0;
             g_look_flush = true;
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
+            ArmReq(g_aim[0], g_aim[1], GetTempZ(), GetRetryPitch(),
                    STRATEGY_NONE_STRATEGY);
             g_state = G_DETECT_MOVE;
         } else {
@@ -459,15 +476,21 @@ static void GrabLiftWait(void)
 static void GrabReleaseMove(void)
 {
     // 移到释放点
-    ArmReqThen(G_RELEASE_WAIT,
-               0.2f, 0.0f, 0.2f, RELEASE_PITCH,
-               STRATEGY_NONE_STRATEGY);
+    if (g_need_decision == 0U) {
+        ArmReqThen(G_RELEASE_WAIT,
+                   A_RELEASE_X, A_RELEASE_Y, A_RELEASE_Z, A_RELEASE_PITCH,
+                   STRATEGY_NONE_STRATEGY);
+    } else {
+        ArmReqThen(G_RELEASE_WAIT,
+                   C_RELEASE_X, C_RELEASE_Y, C_RELEASE_Z, C_RELEASE_PITCH,
+                   STRATEGY_NONE_STRATEGY);
+    }
 }
 
 static void GrabReleaseWait(void)
 {
     if (IsArmFree()) {
-        GrabOpen();
+        GrabOpenByZone();
         vTaskDelay(pdMS_TO_TICKS(400));
         g_state = G_DONE;
         return;
@@ -477,7 +500,7 @@ static void GrabReleaseWait(void)
     if (ArmGetError() != ARM_ERR_NONE) {
         printf("[GRAB] release_wait arm error: %d, skip to done\r\n", ArmGetError());
         ArmClearError();
-        GrabOpen();
+        GrabOpenByZone();
         g_state = G_DONE;
     }
 }
@@ -485,8 +508,16 @@ static void GrabReleaseWait(void)
 static void GrabDone(void)
 {
     // 回到安全位置，然后等播报完成再通知
-    ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f, STRATEGY_NONE_STRATEGY);
-    GrabOpen();
+    if (g_need_decision == 0U) {
+        ArmReqThen(G_VOICE_WAIT,
+                   A_HOME_X, A_HOME_Y, A_HOME_Z, A_HOME_PITCH,
+                   STRATEGY_NONE_STRATEGY);
+    } else {
+        ArmReqThen(G_VOICE_WAIT,
+                   C_HOME_X, C_HOME_Y, C_HOME_Z, C_HOME_PITCH,
+                   STRATEGY_NONE_STRATEGY);
+    }
+    GrabOpenByZone();
 }
 
 static void GrabVoiceWait(void)

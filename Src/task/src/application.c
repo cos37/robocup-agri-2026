@@ -26,9 +26,6 @@ struct Position {
 
 
 #define FRUIT_OFFENCE 0.38f
-
-
-
 void GrabALeftRight(struct Position p,int l_r)
 {
     // struct Position aim = POSITION(p.x,p.y+FRUIT_OFFENCE*l_r,p.yaw);
@@ -69,7 +66,6 @@ void GrabALeftRight(struct Position p,int l_r)
 enum AppState AppS = APPSTATE_IDLE;
 struct Position pA[5];
 // struct Position pA2B;
-struct Position pC[12];
 
 // 函数声明（若需要）
 void AppHandler(void* parameters);
@@ -107,19 +103,6 @@ void AppInit(void)
     pA[2] = POSITION(1.75f, 0.0f, 0.0f);
     pA[3] = POSITION(2.25f, 0.0f, 0.0f);
     pA[4] = POSITION(0.0f, 0.0f, -1.57);
-
-    pC[0] = POSITION(0.0f, -1.90f, 0.0f);
-    pC[1] = POSITION(0.45f, -1.90f,  0.0f);
-    pC[2] = POSITION(0.95f, -1.90f,  0.0f);
-    pC[3] = POSITION(1.45f, -1.90f, 0.0f);
-    pC[4] = POSITION(1.95f, -1.90f,  0.0f);
-    pC[5] = POSITION(2.45f, -1.90f,  0.0f);
-    pC[6] = POSITION(2.45f, -2.61f,  -3.14f);
-    pC[7] = POSITION(1.95f, -2.61f,  -3.14f);
-    pC[8] = POSITION(1.45f, -2.61f,  -3.14f);
-    pC[9] = POSITION(0.95f, -2.61f,  -3.14f);
-    pC[10] = POSITION(0.45f, -2.61f, -3.14f);
-    pC[11] = POSITION(0.00f, -2.61f, -3.14f);
 
     NavSimpefyInit();   // 初始化 C 区导航链表（环形链表 + 当前节点）
 }
@@ -197,7 +180,10 @@ void AppC(void)
 
     case 0:
         // 跑到二维码观测点
-        Navigation_Req(pC[11].x, pC[11].y, -PI / 2);
+        {
+            struct NavListItem *qr = NavGetQRPoint();
+            Navigation_Req(qr->x, qr->y, qr->yaw);
+        }
         NavigationWaitDone(portMAX_DELAY);
         NavSetCurrent(NavGetQRPoint());   // 到达 QR 点，记为当前节点
         appCState = 1;
@@ -287,12 +273,12 @@ void AppC(void)
             //   5~8 在中间：LeftGruop 往右抓 (-)，rightGruop 往左抓 (+)
             float grab_y;
             if (fruit_id <= 4) {
-                grab_y = 0.28f;                     // 往左
+                grab_y = C_OBSERVE_Y_ABS;           // 往左
             } else if (fruit_id >= 9) {
-                grab_y = -0.28f;                    // 往右
+                grab_y = -C_OBSERVE_Y_ABS;          // 往右
             } else {
                 // 中间：w 在 rightGruop(y=-2.61)→往左(+)，在 LeftGruop(y=-1.90)→往右(-)
-                grab_y = (w->y < -2.0f) ? 0.28f : -0.28f;
+                grab_y = (w->y < -2.0f) ? C_OBSERVE_Y_ABS : -C_OBSERVE_Y_ABS;
             }
             struct GrabReq_t req = {0.0f, grab_y, 1};
             xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));

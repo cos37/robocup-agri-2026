@@ -7,6 +7,7 @@
 #include "queue.h"
 #include "semphr.h"
 #include "myqueuepack.h"
+#include "grab_config.h"
 
 /* ========================= A 区 ========================= */
 extern SemaphoreHandle_t g_grab_done_sem;
