@@ -1,6 +1,7 @@
 #include "application.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "semphr.h"
 #include "chass.h"
 #include "tim.h"
 #include "arm.h"
@@ -31,6 +32,39 @@ struct Position {
 /* 导航/抓取的等待超时（防卡死护栏）：超时则中止本次运行，回 IDLE */
 #define NAV_TIMEOUT_MS   20000
 #define GRAB_TIMEOUT_MS  30000
+
+/* C区调试：=1 时扫到二维码后不加载二维码数据，改用写死的点位/种类（跳过视觉，方便调导航+抓取）。
+ * 点位 {4,3,1,10,8,9,2,11}，种类 {辣椒,西红柿,南瓜,洋葱,辣椒,南瓜,洋葱,西红柿}。 */
+#define _DEBUG_APP_C_1_ 0
+
+/* 只跑点+校准、不抓取：=1 时 A/C 区只导航到点位并做校准，跳过抓取（调轨迹用） */
+#define APP_RUN_POINT_NO_GRAB 0
+
+/* 单步调试：=1 时把导航/校准/抓取拆成一个个 step，shell 发 'step' 才推进下一步 */
+#define _DEBUG_STEP_ 0
+
+#if _DEBUG_STEP_
+static SemaphoreHandle_t g_step_sem = NULL;
+
+/* 单步门：每个导航/校准/抓取动作前调用，阻塞直到 shell 发 'step' */
+static inline void DebugStepWait(const char *tag)
+{
+    if (g_step_sem == NULL) return;
+    printf("[STEP] %s -> wait 'step'\r\n", tag);
+    xSemaphoreTake(g_step_sem, portMAX_DELAY);
+}
+
+/* shell 'step' 命令调用：放行下一步 */
+void DebugStepSignal(void)
+{
+    if (g_step_sem != NULL) {
+        xSemaphoreGive(g_step_sem);
+    }
+}
+#else
+static inline void DebugStepWait(const char *tag) { (void)tag; }
+void DebugStepSignal(void) {}
+#endif
 
 
 
@@ -97,11 +131,11 @@ void AppStart(void)
 // 应用初始化
 void AppInit(void)
 {
-    pA[0] = POSITION(0.98f, -0.5f, 0.0f);
-    pA[1] = POSITION(1.48f, -0.5f, 0.0f);
-    pA[2] = POSITION(1.98f, -0.5f, 0.0f);
-    pA[3] = POSITION(2.48f, -0.5f, 0.0f);
-    pA[4] = POSITION(0.35f, -0.5f, -PI/2);
+    pA[0] = POSITION(0.98f, -0.52f, 0.0f);
+    pA[1] = POSITION(1.48f, -0.52f, 0.0f);
+    pA[2] = POSITION(1.98f, -0.52f, 0.0f);
+    pA[3] = POSITION(2.48f, -0.52f, 0.0f);
+    pA[4] = POSITION(0.35f, -0.52f, 0.0f);
 
     pC[0] = POSITION(0.0f, -1.90f, 0.0f);
     pC[1] = POSITION(0.45f, -1.90f,  0.0f);
@@ -114,9 +148,12 @@ void AppInit(void)
     pC[8] = POSITION(1.45f, -2.61f,  -3.14f);
     pC[9] = POSITION(0.95f, -2.61f,  -3.14f);
     pC[10] = POSITION(0.45f, -2.61f, -3.14f);
-    pC[11] = POSITION(0.35f, -3.1f, -PI);
+    pC[11] = POSITION(0.3f, -3.0f, -PI);
 
     NavSimpefyInit();   // 初始化 C 区导航链表（环形链表 + 当前节点）
+#if _DEBUG_STEP_
+    g_step_sem = xSemaphoreCreateBinary();
+#endif
 }
 
 // 主任务循环
@@ -151,54 +188,89 @@ void AppIDLEFunc(void)
 void AppA(void)
 {
 
+    static uint8_t A_s = 0;
 
+    switch (A_s)
+    {
+    case 0:
+        /* 起始区（车头朝 +x、车尾贴死 x=0 墙）：用整体定位，不走按轴距离护栏。
+        * 因为上电里程计在 (0,0) 墙角，y=0 正好落 cy=53 越界，按轴校准会把
+        * 左传感器解出的 y=-0.52 误判成"跳变过大"而拒，导致 y 停在 0。 */
+        Voice_Play(VOICE_CLIP_TEAMINFOR);
+        DebugStepWait("A calib start");
+        ChassCalibrateStartArea();
+        vTaskDelay(pdMS_TO_TICKS(100));
 
-    Voice_Play(VOICE_CLIP_TEAMINFOR);
-    /* 起始区（车头朝 +x、车尾贴死 x=0 墙）：用整体定位，不走按轴距离护栏。
-     * 因为上电里程计在 (0,0) 墙角，y=0 正好落 cy=53 越界，按轴校准会把
-     * 左传感器解出的 y=-0.52 误判成"跳变过大"而拒，导致 y 停在 0。 */
-    ChassCalibrateStartArea();
-    vTaskDelay(pdMS_TO_TICKS(100));
+        /* 复位可能残留的完成信号（上次运行超时中止后遗留） */
+        NavigationResetNotify();
+        GrabResetNotify();
+        A_s = 2;
+        break;
+    case 2:
+        for (int i = 0; i < 4; i++) {
+            DebugStepWait("A nav");
+            Navigation_Req(pA[i].x, pA[i].y, pA[i].yaw);
+            if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
+                printf("[APP] A nav timeout, abort\r\n");
+                AppS = APPSTATE_IDLE;
+                return;
+            }
 
-    /* 复位可能残留的完成信号（上次运行超时中止后遗留） */
-    NavigationResetNotify();
-    GrabResetNotify();
+#if !APP_RUN_POINT_NO_GRAB
+            DebugStepWait("A grab L");
+            struct GrabReq_t req = {0.0f, 0.32f, 0, 0};   // 直接抓（A区，fruit_type 不用）
+            xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
+            if (!GrabNotifyWait(GRAB_TIMEOUT_MS)) {   // 阻塞等待抓取完成通知
+                printf("[APP] A grab timeout, abort\r\n");
+                AppS = APPSTATE_IDLE;
+                return;
+            }
 
-    for (int i = 0; i < 4; i++) {
-        Navigation_Req(pA[i].x, pA[i].y, pA[i].yaw);
+            DebugStepWait("A grab R");
+            req.y = -0.3f;
+            xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
+            if (!GrabNotifyWait(GRAB_TIMEOUT_MS)) {   // 阻塞等待抓取完成通知
+                printf("[APP] A grab timeout, abort\r\n");
+                AppS = APPSTATE_IDLE;
+                return;
+            }
+#endif
+        }
+    
+        A_s = 3;
+        break;
+    
+    case 3:
+        DebugStepWait("A nav pA4");
+        Navigation_Req(pA[4].x, pA[4].y, pA[4].yaw);
         if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
             printf("[APP] A nav timeout, abort\r\n");
             AppS = APPSTATE_IDLE;
             return;
         }
-
-        struct GrabReq_t req = {0.0f, 0.32f, 0, 0};   // 直接抓（A区，fruit_type 不用）
-        xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
-        if (!GrabNotifyWait(GRAB_TIMEOUT_MS)) {   // 阻塞等待抓取完成通知
-            printf("[APP] A grab timeout, abort\r\n");
-            AppS = APPSTATE_IDLE;
-            return;
-        }
-
-        req.y = -0.3f;
-        xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
-        if (!GrabNotifyWait(GRAB_TIMEOUT_MS)) {   // 阻塞等待抓取完成通知
-            printf("[APP] A grab timeout, abort\r\n");
-            AppS = APPSTATE_IDLE;
-            return;
-        }
+        //跑完A区校准一次
+        DebugStepWait("A calib tailX");
+        ChassCalibrateTailX();
+        DebugStepWait("A calib leftY");
+        ChassCalibrateLeftY();
+        A_s = 0 ;
+        AppS = APPSTATE_B;
+        break;
+    default:
+        break;
     }
-    AppS = APPSTATE_B;
+
+
+
+
+
+    
 }
 
 void AppB(void)
 {
-    Navigation_Req(pA[4].x, pA[4].y, pA[4].yaw);
-    if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
-        printf("[APP] B nav timeout, abort\r\n");
-        AppS = APPSTATE_IDLE;
-        return;
-    }
+    
+    
     AppS = APPSTATE_C;
 }
 
@@ -221,6 +293,7 @@ void AppC(void)
         // 跑到二维码观测点
         NavigationResetNotify();
         GrabResetNotify();
+        DebugStepWait("C nav QR");
         Navigation_Req(pC[11].x, pC[11].y, -PI / 2);
         if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
             printf("[APP] C nav timeout, abort\r\n");
@@ -228,6 +301,8 @@ void AppC(void)
             appCState = 0;
             break;
         }
+        DebugStepWait("C calib rightY");
+        ChassCalibrateRightY();
         NavSetCurrent(NavGetQRPoint());   // 到达 QR 点，记为当前节点
         appCState = 1;
         break;
@@ -283,6 +358,26 @@ void AppC(void)
     }
 
     case 3:
+#if _DEBUG_APP_C_1_
+    {
+        // 调试：不加载二维码数据，改用写死的点位/种类
+        static const uint8_t dbg_pos[8]  = {4, 3, 1, 10, 8, 9, 2, 11};
+        static const uint8_t dbg_type[8] = {
+            FRUIT_LAJIAO, FRUIT_TOMATO, FRUIT_NANGUA, FRUIT_ONION,   // 辣椒 西红柿 南瓜 洋葱
+            FRUIT_LAJIAO, FRUIT_NANGUA, FRUIT_ONION, FRUIT_TOMATO    // 辣椒 南瓜 洋葱 西红柿
+        };
+        nav_group_len = 8;
+        for (uint8_t i = 0; i < nav_group_len; i++) {
+            nav_group[i]   = dbg_pos[i];
+            fruit_types[i] = dbg_type[i];
+        }
+        printf("[APP] C DEBUG (fixed): %d fruits:", nav_group_len);
+        for (uint8_t i = 0; i < nav_group_len; i++) {
+            printf(" %d(t=%d)", nav_group[i], fruit_types[i]);
+        }
+        printf("\r\n");
+    }
+#else
         // 把二维码位置 + 种类数据存进 nav_group / fruit_types
         nav_group_len = (qr_msg.count < 8) ? qr_msg.count : 8;
         for (uint8_t i = 0; i < nav_group_len; i++) {
@@ -294,6 +389,7 @@ void AppC(void)
             printf(" %d(t=%d)", nav_group[i], fruit_types[i]);
         }
         printf("\r\n");
+#endif
         appCState = 4;
         break;
 
@@ -309,6 +405,7 @@ void AppC(void)
             if (w == NULL) continue;
 
             // 规划从当前节点到目标路点的最短路径，逐点导航
+            DebugStepWait("C nav");
             NavPlanPath(NavGetHead(), NavGetCurrent(), w);
             NavWaypoint_t wp;
             while (NavPathQueuePop(&wp)) {
@@ -327,6 +424,8 @@ void AppC(void)
             //   1~4 在 LeftGruop 左侧  → 往左抓 (+)
             //   9~12 在 rightGruop 右边 → 往右抓 (-)
             //   5~8 在中间：LeftGruop 往右抓 (-)，rightGruop 往左抓 (+)
+#if !APP_RUN_POINT_NO_GRAB
+            DebugStepWait("C grab");
             float grab_y;
             if (fruit_id <= 4) {
                 grab_y = 0.32f;                     // 往左
@@ -343,6 +442,7 @@ void AppC(void)
                 aborted = true;
                 break;
             }
+#endif
         }
         NavPathQueueClear();   // 清空可能残留的路点
         AppS = APPSTATE_IDLE;

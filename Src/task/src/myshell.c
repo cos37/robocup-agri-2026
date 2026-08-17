@@ -790,6 +790,21 @@ SHELL_EXPORT_CMD(
     "calibrate X via tail TOF (face +x, yaw=0)"
 );
 
+int CalibRightYCmd(int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+    ChassCalibrateRightY();
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    calibry,
+    CalibRightYCmd,
+    "calibrate Y via tail TOF (face right, yaw=-PI/2)"
+);
+
 int CalibStartAreaCmd(int argc, char *argv[])
 {
     (void)argc;
@@ -803,6 +818,22 @@ SHELL_EXPORT_CMD(
     calibstart,
     CalibStartAreaCmd,
     "start-area locate: X=TAIL_OFFENCE (tail against wall), Y via left TOF"
+);
+
+int DebugStepCmd(int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+    DebugStepSignal();
+    printf("step -> next\r\n");
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    step,
+    DebugStepCmd,
+    "advance one debug step (only works when _DEBUG_STEP_=1)"
 );
 
 /* ================================================================

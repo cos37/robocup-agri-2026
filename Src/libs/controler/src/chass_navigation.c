@@ -248,7 +248,7 @@ static void Navigation_IDLE_Func(void)
 #define ALIGN_FF_BASE    0.6f     // 前馈基础值
 #define ALIGN_FF_THRESH  0.15f    // 前馈启用误差阈值
 #define MAX_ANGULAR      1.2f     // 最大角速度 (rad/s)
-#define ALIGN_ERR_THRESH 0.03f    // 对准完成误差阈值 (rad)
+#define ALIGN_ERR_THRESH 0.01745f    // 对准完成误差阈值 (rad)
 
 static void Navigation_TALIGN_Func(void)
 {
@@ -419,7 +419,7 @@ static void Navigation_MOVING_Func(void)
 /* 对准完成阈值：原 0.01rad(0.57°)太紧。误差降到 0.6° 左右时 PD 输出只剩约 0.9RPM，
  * 落在电机低速死区里停住，永远到不了目标 → 卡死直到 20s 超时中止。
  * 放宽到与 ALIGN 一致的 0.03rad(1.7°)，在进入死区前就判到达。 */
-#define ARRIVED_ERR_THRESH      0.03f   // 对准完成阈值 (rad)
+#define ARRIVED_ERR_THRESH      0.01745f   // 对准完成阈值 (rad)
 
 /**
  * @brief 到达后的航向微调，完成后自动切回 IDLE

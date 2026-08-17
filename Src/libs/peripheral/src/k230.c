@@ -157,29 +157,8 @@ void K230ListenCB(void) {
                         }
                     }
                 }
-            } else if (rx_cmd == K230_GET_QR) {
-                // -------- QR 固定 16 字节：8 位置 + 8 种类 --------
-                if (rx_count == 0 && rx_buff == 0x00) {
-                    // 首字节 0x00 表示扫码失败/超时（位置编号从 1 开始，0 非法）
-                    struct K230Message_t msg;
-                    msg.type = K230_GET_QR;
-                    msg.k230pack.qr_positions.count = 0;
-                    xQueueSendFromISR(k230_message_rx_queue, &msg, &xHigherPriorityTaskWoken);
-                    portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
-                    rx_state = 0;
-                } else {
-                    rx_data[rx_count++] = rx_buff;
-                    if (rx_count >= 16) {
-                        struct K230Message_t msg;
-                        msg.type = K230_GET_QR;
-                        parse_get_qr(rx_data, &msg);
-                        xQueueSendFromISR(k230_message_rx_queue, &msg, &xHigherPriorityTaskWoken);
-                        portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
-                        rx_state = 0;
-                    }
-                }
             } else {
-                // -------- 固定长度命令处理 --------
+                // -------- 固定长度命令处理（QR 也是固定 16 字节） --------
                 if (rx_count < rx_expected_len) {
                     rx_data[rx_count++] = rx_buff;
                     if (rx_count >= rx_expected_len) {
@@ -192,6 +171,9 @@ void K230ListenCB(void) {
                                 break;
                             case K230_GET_XYZ:
                                 parse_get_xyz(rx_data, &msg);
+                                break;
+                            case K230_GET_QR:
+                                parse_get_qr(rx_data, &msg);
                                 break;
                             case K230_GET_DECISION:
                                 msg.k230pack.decision.decision = rx_data[0];

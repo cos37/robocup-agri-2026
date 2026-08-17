@@ -161,6 +161,25 @@ void ChassCalibrateTailX(void)
 }
 
 /**
+ * @brief 简单校准：车头朝右边（yaw=-π/2）时，用尾传感器校准 Y 轴
+ *
+ * yaw=-π/2 时车体 -x（尾）旋转到世界 +y，尾 TOF 照到上墙 y=0，
+ * 故 y = -(读数 + TAIL_OFFENCE)。
+ * 不读 yaw，调用方需保证车头已朝 -π/2。
+ */
+void ChassCalibrateRightY(void)
+{
+    uint16_t t_mm;
+    if (TofReadAverage(tail_tof_id, &t_mm) == 0) {
+        printf("[CALIB] 尾传感器测距失败\r\n");
+        return;
+    }
+    float y = -((float)t_mm / 1000.0f + TAIL_OFFENCE);
+    bool ok = TryCalibrateAxis(POS_AXIS_Y, y);
+    printf("[CALIB] RightY: y=%.3f %s\r\n", y, ok ? "ok" : "rej");
+}
+
+/**
  * @brief 起始区定位：只读左传感器定 Y，X 直接取 TAIL_OFFENCE
  *
  * 场景：车头朝 +x（yaw=0），车尾几乎贴死 x=0 墙，尾读数≈0 不可信，

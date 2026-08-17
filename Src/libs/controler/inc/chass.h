@@ -44,6 +44,7 @@ void ChassCalibrate(float x, float y, float yaw);
 void ChassCalibrateStart(void);
 void ChassCalibrateLeftY(void);
 void ChassCalibrateTailX(void);
+void ChassCalibrateRightY(void);
 void ChassCalibrateStartArea(void);
 void Robot_OdometryUpdate(Ext_Robot_Pos_t *pos, int32_t pulse_l, int32_t pulse_r,
                              float raw_gyro_z);

@@ -12,9 +12,12 @@
 /* ===== 常量配置 ===== */
 #define DETECT_Z       0.10f    // 观察高度 (base 系)
 #define TEMP_Z         0.20f    // 临时高度 (base 系)
-#define GRAB_Z        0.07f    // 抓取高度
+#define GRAB_Z        0.05f    // 抓取高度
 #define RELEASE_Z      0.18f    // 释放高度
-#define DETECT_PITCH     1.0472f  // 观察/抓取姿态 (60°)
+#define DETECT_PITCH     1.0472f  // A区观察姿态 (60°)
+#define DETECT_PITCH_C   1.3090f  // C区观察姿态 (75°)
+#define GRAB_RADIUS_A    0.42f    // A区抓取半径 (m)
+#define GRAB_RADIUS_C    0.39f    // C区抓取半径 (m)
 #define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
 #define SAFE_Z         0.18f    // 安全高度
@@ -70,6 +73,16 @@ static float    g_j0_swing_ref = 0.0f;  // 进入摆动时的 J0 参考角
 static const float SWING_ANGLES[SWING_MAX_STEPS] = {
     0.3f, -0.3f, 0.15f, -0.15f, 0.05f, -0.05f
 };
+
+/* 按 A/C 区返回观察 pitch 与抓取半径 */
+static inline float CurDetectPitch(void)
+{
+    return g_need_decision ? DETECT_PITCH_C : DETECT_PITCH;
+}
+static inline float CurGrabRadius(void)
+{
+    return g_need_decision ? GRAB_RADIUS_C : GRAB_RADIUS_A;
+}
 
 /* ===== 辅助：发起运动 + 切状态 ===== */
 static inline void ArmReqThen(enum GrabState_e next,
@@ -204,14 +217,14 @@ static void GrabDetectMove(void)
     if (IsArmFree()) {
         // TEMP_Z 到达，下降到观察高度 DETECT_Z
         ArmReqThen(G_DETECT_DESCEND,
-                   g_aim[0], g_aim[1], DETECT_Z, DETECT_PITCH,
+                   g_aim[0], g_aim[1], DETECT_Z, CurDetectPitch(),
                    STRATEGY_NONE_STRATEGY);
     } else if (ArmGetError() != ARM_ERR_NONE) {
         printf("[GRAB] detect move error: %d, retry %d/%d\r\n",
                ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
         ArmClearError();
         if (++g_grab_retry < GRAB_MAX_RETRY) {
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
+            ArmReq(g_aim[0], g_aim[1], TEMP_Z, CurDetectPitch(),
                    STRATEGY_NONE_STRATEGY);
         } else {
             g_state = G_IDLE;
@@ -233,7 +246,7 @@ static void GrabDetectDescend(void)
                ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
         ArmClearError();
         if (++g_grab_retry < GRAB_MAX_RETRY) {
-            ArmReq(g_aim[0], g_aim[1], DETECT_Z, DETECT_PITCH,
+            ArmReq(g_aim[0], g_aim[1], DETECT_Z, CurDetectPitch(),
                    STRATEGY_NONE_STRATEGY);
         } else {
             g_state = G_IDLE;
@@ -388,7 +401,7 @@ static void GrabDetectLook(void)
             // 交替方向：奇数次 +，偶数次 -
             int sign = (g_pitch_adj_step % 2 == 1) ? 1 : -1;
             float mag = ((g_pitch_adj_step + 1) / 2) * 0.1f;
-            float new_pitch = DETECT_PITCH + sign * mag;
+            float new_pitch = CurDetectPitch() + sign * mag;
 
             // 限定在 [0.3, 1.3] rad
             if (new_pitch > 0.8f) new_pitch = 1.3f;
@@ -412,8 +425,9 @@ static void GrabDetectLook(void)
     // X方向对准 → 抓取
     if (abs(dx) < PIXEL_THRESH && dx != 0 && dy != 0) {
         float j1_ang = GetJoint(0)->read_angle();
-        float tx = 0.41f * cosf(j1_ang);
-        float ty = 0.41f * sinf(j1_ang);
+        float radius = CurGrabRadius();
+        float tx = radius * cosf(j1_ang);
+        float ty = radius * sinf(j1_ang);
         printf("[GRAB] aligned, move to x=%.3f y=%.3f z=%.3f\r\n",
                tx, ty, GRAB_Z);
         g_grab_xy[0] = tx;
@@ -459,7 +473,7 @@ static void GrabWait(void)
             // 从检测阶段重新开始
             g_vision_retry = 0;
             g_look_flush = true;
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
+            ArmReq(g_aim[0], g_aim[1], TEMP_Z, CurDetectPitch(),
                    STRATEGY_NONE_STRATEGY);
             g_state = G_DETECT_MOVE;
         } else {
@@ -479,7 +493,7 @@ static void GrabLiftWait(void)
         if (++g_grab_retry < GRAB_MAX_RETRY) {
             g_vision_retry = 0;
             g_look_flush = true;
-            ArmReq(g_aim[0], g_aim[1], TEMP_Z, DETECT_PITCH,
+            ArmReq(g_aim[0], g_aim[1], TEMP_Z, CurDetectPitch(),
                    STRATEGY_NONE_STRATEGY);
             g_state = G_DETECT_MOVE;
         } else {

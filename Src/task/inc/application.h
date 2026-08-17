@@ -3,4 +3,5 @@
 
 void CreateApplicationTask(void);
 void AppStart(void);
+void DebugStepSignal(void);
 #endif
