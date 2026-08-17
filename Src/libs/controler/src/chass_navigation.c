@@ -288,7 +288,7 @@ static void Navigation_TALIGN_Func(void)
 #define MOVE_LINEAR_SPEED       0.30f       // 巡航线速度 (m/s)
 #define MOVE_ANGULAR_KP         1.00f       // 前进航向 P 参数：建议 0.6~1.5
 #define MOVE_ANGULAR_KD         0.00f       // 前进航向 D 参数：建议 0~0.05
-#define MOVE_HEADING_DEADBAND   0.0174533f  // 1 度 (rad)
+#define MOVE_HEADING_DEADBAND   0.0872665f  // 5 度 (rad)
 #define MOVE_CORRECTION_RATIO   0.60f       // 纠偏差速/线速度上限比例
 #define MOVE_ARRIVE_DIST        0.02f       // 到达判定距离 (m)
 #define MOVE_MIN_LINEAR         0.04f       // 减速区最低线速度 (m/s)
