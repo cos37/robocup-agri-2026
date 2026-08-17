@@ -89,11 +89,12 @@ typedef enum K230SendCmd_e K230ReceveMessageType_e;
  * @brief CMD4 二维码位置顺序响应
  *
  * 新协议固定 16 字节：8 个位置 + 8 个种类（无 count 字节）。
- * 帧 = 0x25 0x04 [位置0..7][种类0..7]；扫码失败 = 0x25 0x04 0x00。
+ * 帧 = 0x25 0x04 [位置0..7][种类0..7]；STM32 固定收满 16 字节才解析，
+ * 扫码失败靠 AppC 侧 10s 超时判定，不再有 0x25 0x04 0x00 失败帧。
  */
 struct QRPositionMessage_t
 {
-    uint8_t count;              // 水果数量（新协议固定 8），0 表示 QR 扫描失败
+    uint8_t count;              // 水果数量（固定 8），仅供上层 count>0 判读，解析后恒为 8
     uint8_t positions[8];       // 位置编号 (C区1~12, B区1~8)
     uint8_t types[8];           // 水果种类: 11苹果 12梨 13南瓜 14辣椒 15西红柿 16洋葱
 };
