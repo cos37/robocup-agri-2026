@@ -32,6 +32,8 @@ void Chass_Clear(void);
 void Chass_NavigationControl(void);
 void Robot_OdometryUpdate(Ext_Robot_Pos_t *pos, int32_t pulse_l, int32_t pulse_r, 
                              float raw_gyro_z);
+/* 对当前地图位置施加一次性校正；不清编码器，也不改变 yaw。 */
+void Robot_ApplyPositionCorrection(float delta_x, float delta_y);
 
 int32_t Chass_LeftPulse(void);
 int32_t Chass_RightPulse(void);

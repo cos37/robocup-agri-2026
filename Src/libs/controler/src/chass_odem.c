@@ -3,6 +3,8 @@
 #include "chass_private.h"
 #include <math.h>
 #include "tim.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
 
 
@@ -24,6 +26,15 @@ static float NormalizeYaw(float yaw)
         yaw += TWO_PI;
     }
     return yaw;
+}
+
+void Robot_ApplyPositionCorrection(float delta_x, float delta_y)
+{
+    /* 与里程计更新互斥，避免在 x/y 写入中间插入一次编码器增量。 */
+    taskENTER_CRITICAL();
+    g_robot_pos.x += delta_x;
+    g_robot_pos.y += delta_y;
+    taskEXIT_CRITICAL();
 }
 
 void Robot_OdometryUpdate(Ext_Robot_Pos_t *pos, int32_t pulse_l, int32_t pulse_r, 

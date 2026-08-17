@@ -27,6 +27,15 @@ struct Position {
 
 #define FRUIT_OFFENCE 0.38f
 
+/*
+ * A 区返回点由“名义地图坐标 + 实物自转误差补偿”组成。
+ * 补偿只用于本段导航；到达后从里程计坐标中扣除，后续仍以名义起点为基准。
+ */
+#define A_RETURN_NOMINAL_X_M       0.00f
+#define A_RETURN_NOMINAL_Y_M       0.00f
+#define A_RETURN_COMPENSATION_X_M  0.10f
+#define A_RETURN_COMPENSATION_Y_M  0.00f
+
 
 
 void GrabALeftRight(struct Position p,int l_r)
@@ -106,8 +115,10 @@ void AppInit(void)
     pA[1] = POSITION(1.25f, 0.0f, 0.0f);
     pA[2] = POSITION(1.75f, 0.0f, 0.0f);
     pA[3] = POSITION(2.25f, 0.0f, 0.0f);
-    /* 二号车实测：A 区结束后回到起始点沿 +X 前方 10 cm。 */
-    pA[4] = POSITION(0.10f, 0.0f, -1.57f);
+    /* 导航命令包含 +10 cm 补偿，但它不是后续地图中的永久坐标偏移。 */
+    pA[4] = POSITION(A_RETURN_NOMINAL_X_M + A_RETURN_COMPENSATION_X_M,
+                     A_RETURN_NOMINAL_Y_M + A_RETURN_COMPENSATION_Y_M,
+                     -1.57f);
 
     pC[0] = POSITION(0.0f, -1.90f, 0.0f);
     pC[1] = POSITION(0.45f, -1.90f,  0.0f);
@@ -179,6 +190,15 @@ void AppB(void)
 {
     Navigation_Req(pA[4].x, pA[4].y, pA[4].yaw);
     NavigationWaitDone(portMAX_DELAY);
+
+    /*
+     * 实物此时已回到名义起点；扣除动作补偿，使去二维码点的下一段
+     * 从逻辑 (0,0) 出发，不会把 10 cm 当成永久地图位移。
+     */
+    Robot_ApplyPositionCorrection(-A_RETURN_COMPENSATION_X_M,
+                                  -A_RETURN_COMPENSATION_Y_M);
+    printf("[APP] A return compensation removed; pose x=%.3f y=%.3f yaw=%.3f\r\n",
+           g_robot_pos.x, g_robot_pos.y, g_robot_pos.yaw);
     AppS = APPSTATE_C;
 }
 
