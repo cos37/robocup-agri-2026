@@ -194,11 +194,14 @@ static void Navigation_IDLE_Func(void)
 /*------------------ 目标对准状态 (TARGET_ALIGN) ------------------*/
 
 #define ALIGN_KP         2.8f     // 比例系数
-#define ALIGN_KD         0.3f     // 微分系数
+#define ALIGN_KD         0.0f     // 关闭 D 项，避免陀螺仪抖动被微分放大
 #define ALIGN_FF_BASE    0.6f     // 前馈基础值
 #define ALIGN_FF_THRESH  0.15f    // 前馈启用误差阈值
 #define MAX_ANGULAR      1.2f     // 最大角速度 (rad/s)
-#define ALIGN_ERR_THRESH 0.0872665f // 对准完成误差阈值：5 度 (rad)
+#define ALIGN_ERR_THRESH 0.03f    // 对准完成误差阈值：约 1.7 度 (rad)
+#define ALIGN_FINE_ERR_THRESH 0.0872665f // 小于 5 度时进入低速精调
+#define ALIGN_FINE_MAX_ANGULAR 0.2f      // 小角度原地旋转最大角速度 (rad/s)
+#define ALIGN_STABLE_TIME_MS 100U        // 连续稳定时间，防止单次陀螺仪跳动
 
 static void Navigation_TALIGN_Func(void)
 {
@@ -206,6 +209,7 @@ static void Navigation_TALIGN_Func(void)
     static float TalingYaw = 0.0f;              // 目标航向角
     static uint32_t last_time = 0;              // 上次调用时刻
     static float last_err = 0.0f;               // 上次误差（用于微分）
+    static uint32_t stable_start = 0;            // 进入允许误差范围的时刻
     static Navigation_State_t last_state = NAVIGATION_STATE_IDLE;
 
     // 1. 状态切换检测，重置初始化标志
@@ -225,6 +229,8 @@ static void Navigation_TALIGN_Func(void)
         }
         TalingYaw = atan2f(dy, dx);
         last_time = HAL_GetTick();
+        last_err = 0.0f;
+        stable_start = 0U;
         first = false;
     }
 
@@ -239,6 +245,24 @@ static void Navigation_TALIGN_Func(void)
 
     // 4. 计算时间间隔
     uint32_t now = HAL_GetTick();
+
+    // 4. 只有连续 100ms 都在精确阈值内，才认为真正对准。
+    if (fabsf(err) < ALIGN_ERR_THRESH) {
+        Chass_SetSpeed(0.0f, 0.0f);
+        if (stable_start == 0U) {
+            stable_start = now;
+        } else if ((uint32_t)(now - stable_start) >= ALIGN_STABLE_TIME_MS) {
+            navigation_state = NAVIGATION_STATE_MOVING;
+            first = true;
+            stable_start = 0U;
+        }
+        last_err = err;
+        last_time = now;
+        return;
+    }
+    stable_start = 0U;
+
+    // 5. 计算时间间隔
     float dt = (now - last_time) / 1000.0f;
     if (dt <= 0.0f) {
         dt = 0.001f;
@@ -246,34 +270,30 @@ static void Navigation_TALIGN_Func(void)
         dt = 0.01f;
     }
 
-    // 5. 微分项
+    // 6. 微分项
     float derivative = (err - last_err) / dt;
 
-    // 6. 前馈项
+    // 7. 前馈项
     float feedforward = 0.0f;
     if (fabsf(err) > ALIGN_FF_THRESH) {
         feedforward = (err > 0.0f) ? ALIGN_FF_BASE : -ALIGN_FF_BASE;
     }
 
-    // 7. PD + 前馈合成输出
+    // 8. PD + 前馈合成输出；接近目标角时限制转速，避免猛烈反转。
     float angular_speed = ALIGN_KP * err + ALIGN_KD * derivative + feedforward;
-    if (angular_speed > MAX_ANGULAR) {
-        angular_speed = MAX_ANGULAR;
-    } else if (angular_speed < -MAX_ANGULAR) {
-        angular_speed = -MAX_ANGULAR;
+    float angular_limit = (fabsf(err) < ALIGN_FINE_ERR_THRESH)
+                          ? ALIGN_FINE_MAX_ANGULAR : MAX_ANGULAR;
+    if (angular_speed > angular_limit) {
+        angular_speed = angular_limit;
+    } else if (angular_speed < -angular_limit) {
+        angular_speed = -angular_limit;
     }
 
     Chass_SetSpeed(0.0f, angular_speed);   // 原地旋转
 
-    // 8. 更新状态变量
+    // 9. 更新状态变量
     last_err = err;
     last_time = now;
-
-    // 9. 判断对准完成
-    if (fabsf(err) < ALIGN_ERR_THRESH) {
-        navigation_state = NAVIGATION_STATE_MOVING;
-        first = true;
-    }
 }
 
 /*------------------ 直线巡航状态 (MOVING) ------------------*/
@@ -288,8 +308,8 @@ static void Navigation_TALIGN_Func(void)
 #define MOVE_LINEAR_SPEED       0.30f       // 巡航线速度 (m/s)
 #define MOVE_ANGULAR_KP         1.00f       // 前进航向 P 参数：建议 0.6~1.5
 #define MOVE_ANGULAR_KD         0.00f       // 前进航向 D 参数：建议 0~0.05
-#define MOVE_HEADING_DEADBAND   0.0872665f  // 5 度 (rad)
-#define MOVE_CORRECTION_RATIO   0.60f       // 纠偏差速/线速度上限比例
+#define MOVE_HEADING_DEADBAND   0.0349066f  // 2 度 (rad)
+#define MOVE_CORRECTION_RATIO   0.30f       // 纠偏最多占线速度 30%，两侧轮保持前进
 #define MOVE_ARRIVE_DIST        0.02f       // 到达判定距离 (m)
 #define MOVE_MIN_LINEAR         0.04f       // 减速区最低线速度 (m/s)
 #define MOVE_MAX_ANGULAR        0.8f        // 绝对最大角速度 (rad/s)
@@ -392,9 +412,9 @@ static void Navigation_MOVING_Func(void)
 /*------------------ 到达微调状态 (ARRIVED) ------------------*/
 
 #define ARRIVED_ANGULAR_KP      2.0f    // 航向比例系数
-#define ARRIVED_ANGULAR_KD      0.1f    // 航向微分系数
+#define ARRIVED_ANGULAR_KD      0.0f    // 关闭 D 项，避免陀螺仪抖动被放大
 #define ARRIVED_MAX_ANGULAR     0.6f    // 微调最大角速度 (rad/s)
-#define ARRIVED_ERR_THRESH      0.0872665f // 到点对准完成阈值：5 度 (rad)
+#define ARRIVED_ERR_THRESH      0.02f   // 到点对准完成阈值：约 1.1 度 (rad)
 
 /**
  * @brief 到达后的航向微调，完成后自动切回 IDLE
@@ -403,6 +423,7 @@ static void Navigation_ARRIVED_Func(void)
 {
     static uint32_t last_time = 0;
     static float last_err = 0.0f;
+    static uint32_t stable_start = 0;
     static Navigation_State_t last_state = NAVIGATION_STATE_IDLE;
 
     // 状态切换检测（重置 D 项）
@@ -420,15 +441,24 @@ static void Navigation_ARRIVED_Func(void)
         err += TWO_PI;
     }
 
-    // 2. 完成判断
+    uint32_t now = HAL_GetTick();
+
+    // 2. 连续 100ms 保持在精确阈值内才完成。
     if (fabsf(err) < ARRIVED_ERR_THRESH) {
         Chass_SetSpeed(0.0f, 0.0f);
-        navigation_state = NAVIGATION_STATE_IDLE;
+        if (stable_start == 0U) {
+            stable_start = now;
+        } else if ((uint32_t)(now - stable_start) >= ALIGN_STABLE_TIME_MS) {
+            navigation_state = NAVIGATION_STATE_IDLE;
+            stable_start = 0U;
+            last_err = 0.0f;
+        }
+        last_time = now;
         return;
     }
+    stable_start = 0U;
 
     // 3. 时间间隔
-    uint32_t now = HAL_GetTick();
     float dt = (now - last_time) / 1000.0f;
     if (dt <= 0.0f) {
         dt = 0.001f;
@@ -439,12 +469,14 @@ static void Navigation_ARRIVED_Func(void)
     // 4. 微分项
     float derivative = (err - last_err) / dt;
 
-    // 5. PD 控制输出角速度（线速度置零）
+    // 5. PD 控制输出角速度；5 度以内限制为低速精调。
     float angular_speed = ARRIVED_ANGULAR_KP * err + ARRIVED_ANGULAR_KD * derivative;
-    if (angular_speed > ARRIVED_MAX_ANGULAR) {
-        angular_speed = ARRIVED_MAX_ANGULAR;
-    } else if (angular_speed < -ARRIVED_MAX_ANGULAR) {
-        angular_speed = -ARRIVED_MAX_ANGULAR;
+    float angular_limit = (fabsf(err) < ALIGN_FINE_ERR_THRESH)
+                          ? ALIGN_FINE_MAX_ANGULAR : ARRIVED_MAX_ANGULAR;
+    if (angular_speed > angular_limit) {
+        angular_speed = angular_limit;
+    } else if (angular_speed < -angular_limit) {
+        angular_speed = -angular_limit;
     }
 
     Chass_SetSpeed(0.0f, angular_speed);
@@ -468,6 +500,7 @@ static void Navigation_Reverse_TARGET_ALIGN_Func(void)
     static float TalingYaw = 0.0f;
     static uint32_t last_time = 0;
     static float last_err = 0.0f;
+    static uint32_t stable_start = 0;
     static Navigation_State_t last_state = NAVIGATION_STATE_IDLE;
 
     /* 状态切换：重置 */
@@ -492,6 +525,8 @@ static void Navigation_Reverse_TARGET_ALIGN_Func(void)
         }
         printf("[NAV] reverse align: target_yaw=%.2f°\r\n", TalingYaw * 57.29578f);
         last_time = HAL_GetTick();
+        last_err = 0.0f;
+        stable_start = 0U;
         first = false;
     }
 
@@ -505,6 +540,24 @@ static void Navigation_Reverse_TARGET_ALIGN_Func(void)
 
     /* 时间间隔 */
     uint32_t now = HAL_GetTick();
+
+    /* 倒车前也要求连续稳定 100ms，避免角度跳动造成误判。 */
+    if (fabsf(err) < ALIGN_ERR_THRESH) {
+        Chass_SetSpeed(0.0f, 0.0f);
+        if (stable_start == 0U) {
+            stable_start = now;
+        } else if ((uint32_t)(now - stable_start) >= ALIGN_STABLE_TIME_MS) {
+            printf("[NAV] reverse aligned, start backing\r\n");
+            navigation_state = NAVIGATION_STATE_REVERSE_MOVING;
+            first = true;
+            stable_start = 0U;
+        }
+        last_err = err;
+        last_time = now;
+        return;
+    }
+    stable_start = 0U;
+
     float dt = (now - last_time) / 1000.0f;
     if (dt <= 0.0f) dt = 0.001f;
     else if (dt > 0.1f) dt = 0.01f;
@@ -518,12 +571,14 @@ static void Navigation_Reverse_TARGET_ALIGN_Func(void)
         feedforward = (err > 0.0f) ? ALIGN_FF_BASE : -ALIGN_FF_BASE;
     }
 
-    /* PD + 前馈 → 角速度 */
+    /* PD + 前馈 → 角速度；接近目标角时低速精调。 */
     float angular_speed = ALIGN_KP * err + ALIGN_KD * derivative + feedforward;
-    if (angular_speed > MAX_ANGULAR) {
-        angular_speed = MAX_ANGULAR;
-    } else if (angular_speed < -MAX_ANGULAR) {
-        angular_speed = -MAX_ANGULAR;
+    float angular_limit = (fabsf(err) < ALIGN_FINE_ERR_THRESH)
+                          ? ALIGN_FINE_MAX_ANGULAR : MAX_ANGULAR;
+    if (angular_speed > angular_limit) {
+        angular_speed = angular_limit;
+    } else if (angular_speed < -angular_limit) {
+        angular_speed = -angular_limit;
     }
 
     Chass_SetSpeed(0.0f, angular_speed);
@@ -531,12 +586,6 @@ static void Navigation_Reverse_TARGET_ALIGN_Func(void)
     last_err = err;
     last_time = now;
 
-    /* 对准完成 → 倒车巡航 */
-    if (fabsf(err) < ALIGN_ERR_THRESH) {
-        printf("[NAV] reverse aligned, start backing\r\n");
-        navigation_state = NAVIGATION_STATE_REVERSE_MOVING;
-        first = true;
-    }
 }
 
 /*------------------ 倒车巡航状态 (REVERSE_MOVING) ------------------*/
