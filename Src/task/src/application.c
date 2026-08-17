@@ -106,7 +106,8 @@ void AppInit(void)
     pA[1] = POSITION(1.25f, 0.0f, 0.0f);
     pA[2] = POSITION(1.75f, 0.0f, 0.0f);
     pA[3] = POSITION(2.25f, 0.0f, 0.0f);
-    pA[4] = POSITION(0.0f, 0.0f, -1.57);
+    /* 二号车实测：A 区结束后回到起始点沿 +X 前方 10 cm。 */
+    pA[4] = POSITION(0.10f, 0.0f, -1.57f);
 
     pC[0] = POSITION(0.0f, -1.90f, 0.0f);
     pC[1] = POSITION(0.45f, -1.90f,  0.0f);
