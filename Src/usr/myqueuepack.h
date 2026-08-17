@@ -4,6 +4,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
+#include <string.h>
 
 /**
  * @brief 给arm_target_queue用的OBJ目标点包
@@ -49,6 +50,29 @@ enum K230SendCmd_e
 #define OBJ_RIPE 0b10000000  //用一位描述是否成熟
 #define OBJ_GOOFF 0b01000000 //第二位描述水果是否损坏
 
+/* ===== 水果种类编号（与 K230 一致）===== */
+#define FRUIT_APPLE   11   // 苹果
+#define FRUIT_PEAR    12   // 梨
+#define FRUIT_NANGUA  13   // 南瓜
+#define FRUIT_LAJIAO  14   // 辣椒
+#define FRUIT_TOMATO  15   // 西红柿
+#define FRUIT_ONION   16   // 洋葱
+#define FRUIT_BAD     20   // 坏果
+
+/* CMD2 返回的水果 ASCII 名称 -> 与二维码 types[] 相同的编号 */
+static inline uint8_t FruitNameToCode(const char* name)
+{
+    if (name == NULL) return 0;
+    if (strcmp(name, "apple")  == 0) return FRUIT_APPLE;
+    if (strcmp(name, "pear")   == 0) return FRUIT_PEAR;
+    if (strcmp(name, "nangua") == 0) return FRUIT_NANGUA;
+    if (strcmp(name, "lajiao") == 0) return FRUIT_LAJIAO;
+    if (strcmp(name, "tomato") == 0) return FRUIT_TOMATO;
+    if (strcmp(name, "onion")  == 0) return FRUIT_ONION;
+    if (strcmp(name, "bad")    == 0) return FRUIT_BAD;
+    return 0;
+}
+
 /* ===== CMD5 决策码 ===== */
 #define DECISION_SKIP         0x00  // 通用跳过/不抓
 #define DECISION_GRAB         0x01  // 正常成熟 -> 抓取
@@ -63,11 +87,15 @@ typedef enum K230SendCmd_e K230ReceveMessageType_e;
 
 /**
  * @brief CMD4 二维码位置顺序响应
+ *
+ * 新协议固定 16 字节：8 个位置 + 8 个种类（无 count 字节）。
+ * 帧 = 0x25 0x04 [位置0..7][种类0..7]；扫码失败 = 0x25 0x04 0x00。
  */
 struct QRPositionMessage_t
 {
-    uint8_t count;              // 位置数量，0 表示 QR 扫描失败
-    uint8_t positions[12];      // 位置编号 (C区1~12, B区1~8)
+    uint8_t count;              // 水果数量（新协议固定 8），0 表示 QR 扫描失败
+    uint8_t positions[8];       // 位置编号 (C区1~12, B区1~8)
+    uint8_t types[8];           // 水果种类: 11苹果 12梨 13南瓜 14辣椒 15西红柿 16洋葱
 };
 
 /**
@@ -109,13 +137,14 @@ struct TofMessage_t{
  * @brief 抓取请求（统一 A/C 区）
  *
  * need_decision=0：直接抓（A区，不查决策）
- * need_decision=1：拿到类型后查 decision_queue 决策，能抓才抓（C区）
+ * need_decision=1：拿到类型后与 fruit_type 比对，匹配才抓（C区）
  */
 struct GrabReq_t
 {
     float x;
     float y;
     uint8_t need_decision;
+    uint8_t fruit_type;         // 二维码给出的期望水果种类，A区不使用
 };
 
 extern QueueHandle_t k230_message_rx_queue;

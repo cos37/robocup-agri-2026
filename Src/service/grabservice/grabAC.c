@@ -71,6 +71,7 @@ static float   g_grab_xy[2]   = {0}; // 抓取时的目标 x,y
 static uint8_t g_no_detect_count = 0;   // 连续无检测计数
 static struct ObjMessage_t g_fruit;     // 暂存水果种类，供播报
 static uint8_t  g_need_decision = 0;    // 本次请求是否先查 decision_queue 决策
+static uint8_t  g_fruit_type = 0;       // 二维码给出的期望水果种类
 static uint8_t  g_decide_retry  = 0;    // 决策重试计数
 static uint8_t  g_type_retry    = 0;    // K230 类型查询重试计数
 static uint32_t g_voice_wait_enter = 0; // 进入 G_VOICE_WAIT 的时刻(ms)
@@ -120,9 +121,10 @@ static void GrabIdle(void)
     g_aim[0] = req.x;
     g_aim[1] = req.y;
     g_need_decision = req.need_decision;
+    g_fruit_type = req.fruit_type;
 
-    printf("[GRAB] target: x=%.3f y=%.3f decide=%u\r\n",
-           g_aim[0], g_aim[1], g_need_decision);
+    printf("[GRAB] target: x=%.3f y=%.3f decide=%u type=%u\r\n",
+           g_aim[0], g_aim[1], g_need_decision, g_fruit_type);
 
     // 限幅：太远拒绝，太近拉到 0.18m
     float r = sqrtf(g_aim[0]*g_aim[0] + g_aim[1]*g_aim[1]);
@@ -307,17 +309,27 @@ static void GrabGetType(void)
         g_fruit.name[0] = '\0';
     }
 
-    /* 拿到类型后：C区再问一次是否抓取，A区直接进入视觉微调 */
-    if (g_need_decision) {
-        uint8_t cmd = K230_GET_DECISION;
-        xQueueSend(k230_cmd_tx_queue, &cmd, 0);
-        g_state = G_DECIDE;
-    } else {
-        g_look_flush = true;
+    /* C区在 MCU 侧把 CMD2 识别种类与二维码期望种类比对。
+     * 坏果按原规则直接抓；A区不做种类比对。 */
+    if (g_need_decision && !(g_fruit.lable & OBJ_GOOFF)) {
+        uint8_t detected = FruitNameToCode(g_fruit.name);
+        if (detected != g_fruit_type) {
+            printf("[GRAB] wrong type: detected=%u expected=%u, skip\r\n",
+                   detected, g_fruit_type);
+            ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
+                       STRATEGY_NONE_STRATEGY);
+            return;
+        }
+        printf("[GRAB] type match: detected=%u expected=%u\r\n",
+               detected, g_fruit_type);
+    }
+
+    g_look_flush = true;
+    {
         uint8_t cmd = K230_GET_DXDY;
         xQueueSend(k230_cmd_tx_queue, &cmd, 0);
-        g_state = G_DETECT_LOOK;
     }
+    g_state = G_DETECT_LOOK;
 }
 
 static void GrabDetectLook(void)

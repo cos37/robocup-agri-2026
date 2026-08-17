@@ -313,7 +313,7 @@ int SetGrabAim(int argc,char*argv[])
     }
     float x = atof(argv[1]);
     float y = atof(argv[2]);
-    struct GrabReq_t req = {x, y, 0};   // 手动抓取默认直接抓
+    struct GrabReq_t req = {x, y, 0, 0};   // 手动抓取默认直接抓
     if(xQueueSend(grab_ac_req,&req,pdMS_TO_TICKS(1))!=pdTRUE)
     {
         printf("grab ac queue full \r\n");
@@ -593,8 +593,12 @@ int K230QueueCmd(int argc, char *argv[])
                     printf("QR: FAIL (count=0, scan timeout/invalid)\r\n");
                 } else {
                     printf("QR: count=%d positions:", qr.count);
-                    for (uint8_t i = 0; i < qr.count && i < 12; i++) {
+                    for (uint8_t i = 0; i < qr.count && i < 8; i++) {
                         printf(" %d", qr.positions[i]);
+                    }
+                    printf(" types:");
+                    for (uint8_t i = 0; i < qr.count && i < 8; i++) {
+                        printf(" %d", qr.types[i]);
                     }
                     printf("\r\n");
                 }
@@ -787,24 +791,27 @@ SHELL_EXPORT_CMD(
 );
 
 /* ================================================================
- * C区决策抓取（need_decision=1）
+ * C区种类匹配抓取（need_decision=1）
  * ================================================================ */
 
 int SetGrabAimDecision(int argc, char *argv[])
 {
-    if (argc < 3) {
-        printf("Usage: grab_c <x> <y>\r\n");
+    if (argc < 4) {
+        printf("Usage: grab_c <x> <y> <fruit_type>\r\n");
+        printf("fruit_type: 11=apple 12=pear 13=nangua 14=lajiao 15=tomato 16=onion\r\n");
         return -1;
     }
 
     float x = atof(argv[1]);
     float y = atof(argv[2]);
-    struct GrabReq_t req = {x, y, 1};   /* need_decision=1：走 C区决策流程 */
+    uint8_t fruit_type = (uint8_t)atoi(argv[3]);
+    struct GrabReq_t req = {x, y, 1, fruit_type};
     if (xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1)) != pdTRUE) {
         printf("grab ac queue full\r\n");
         return -1;
     }
-    printf("send C区 decision grab req (%.2f, %.2f)\r\n", x, y);
+    printf("send C区 typed grab req (%.2f, %.2f), expected type=%u\r\n",
+           x, y, fruit_type);
     return 0;
 }
 
@@ -812,5 +819,5 @@ SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
     grab_c,
     SetGrabAimDecision,
-    "send C区 decision grab: grab_c <x> <y> (need_decision=1)"
+    "send C区 typed grab: grab_c <x> <y> <fruit_type>"
 );

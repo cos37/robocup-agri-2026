@@ -175,7 +175,7 @@ void AppA(void)
         Navigation_Req(pA[i].x, pA[i].y, pA[i].yaw);
         NavigationWaitDone(portMAX_DELAY);  // 阻塞等导航完成
 
-        struct GrabReq_t req = {0.0f, 0.32f, 0};   // 直接抓（A区）
+        struct GrabReq_t req = {0.0f, 0.32f, 0, 0};   // 直接抓（A区）
         xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
         GrabNotifyWait(portMAX_DELAY);   // 阻塞等待抓取完成通知
 
@@ -206,6 +206,7 @@ void AppC(void)
 {
     static uint8_t appCState = 0;
     static uint8_t nav_group[8] = {0};
+    static uint8_t fruit_types[8] = {0};
     static uint8_t nav_group_len = 0;
     static struct QRPositionMessage_t qr_msg;
     static TickType_t qr_start_tick = 0;
@@ -275,11 +276,17 @@ void AppC(void)
     }
 
     case 3:
-        // 把二维码位置数据存进 nav_group
+        // 保存二维码中对应的 8 个位置和水果种类
         nav_group_len = (qr_msg.count < 8) ? qr_msg.count : 8;
         for (uint8_t i = 0; i < nav_group_len; i++) {
             nav_group[i] = qr_msg.positions[i];
+            fruit_types[i] = qr_msg.types[i];
         }
+        printf("[APP] C QR: %u fruits:", nav_group_len);
+        for (uint8_t i = 0; i < nav_group_len; i++) {
+            printf(" %u(t=%u)", nav_group[i], fruit_types[i]);
+        }
+        printf("\r\n");
         appCState = 4;
         break;
 
@@ -301,7 +308,7 @@ void AppC(void)
             }
             NavSetCurrent(w);   // 到达后更新当前节点
 
-            // 抓取（C区：先查 decision_queue 决策，能抓才抓）
+            // 抓取（C区：将二维码期望的水果种类交给抓取任务比对）
             // 左右方向：
             //   1~4 在 LeftGruop 左侧  → 往左抓 (+)
             //   9~12 在 rightGruop 右边 → 往右抓 (-)
@@ -315,7 +322,7 @@ void AppC(void)
                 // 中间：w 在 rightGruop(y=-2.61)→往左(+)，在 LeftGruop(y=-1.90)→往右(-)
                 grab_y = (w->y < -2.0f) ? 0.28f : -0.28f;
             }
-            struct GrabReq_t req = {0.0f, grab_y, 1};
+            struct GrabReq_t req = {0.0f, grab_y, 1, fruit_types[k]};
             xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
             GrabNotifyWait(portMAX_DELAY);
         }
