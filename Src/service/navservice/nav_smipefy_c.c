@@ -50,36 +50,36 @@ void NavSimpefyInit(void)
 
     /* 第一个点 TEMP */
     TempNode.x = 0.0f;
-    TempNode.y = -1.90f;
+    TempNode.y = -1.95f;
     AddNavListItemTail(&head, &TempNode);
 
-    /* 左侧抓取节点 (x = 0.045, 0.545, 1.045, 1.545) */
+    /* 左侧抓取节点与 pC[1..4] 对齐；入口 (0.00, -1.95) 只定位、不抓取。 */
     for (int i = 0; i < 4; i++) {
         p = &LeftGruop[i];
-        p->x = 0.045f + 0.5f * i;
-        p->y = -1.90f;
+        p->x = 0.45f + 0.5f * i;
+        p->y = -1.95f;
         AddNavListItemTail(&head, p);
     }
 
-    /* 上侧两个点 (2.45, -1.90) → (2.45, -2.61) */
+    /* 上侧两个转角点 (2.45, -1.95) → (2.45, -2.66) */
     for (int i = 0; i < 2; i++) {
         p = &UpPoint[i];
         p->x = 2.45f;
-        p->y = -1.90f - i * 0.71f;
+        p->y = -1.95f - i * 0.71f;
         AddNavListItemTail(&head, p);
     }
 
-    /* 右侧抓取节点 (x = 1.95, 1.45, 0.95, 0.45)，在下面一行 y=-2.61 */
+    /* 右侧抓取节点 (x = 1.95, 1.45, 0.95, 0.45)，在下面一行 y=-2.66 */
     for (int i = 0; i < 4; i++) {
         p = &rightGruop[i];
         p->x = 2.45f - 0.5f * (i + 1);
-        p->y = -2.61f;
+        p->y = -2.66f;
         AddNavListItemTail(&head, p);
     }
 
     /* QR 点：扫二维码时朝向 -pi/2，其余路点统一朝向 0.0f */
     QR_Point.x = 0.0f;
-    QR_Point.y = -2.61f;
+    QR_Point.y = -2.66f;
     QR_Point.yaw = -PI / 2.0f;
     AddNavListItemTail(&head, &QR_Point);
 
@@ -206,9 +206,14 @@ int NavSimplifyAndEnqueue(int path_count)
     /* 清空旧队列 */
     nav_queue_head = nav_queue_tail = nav_queue_count = 0;
 
-    /* 起点一定保留 */
-    struct NavListItem *first = nav_path_nodes[0];
-    NavQueuePush(first->x, first->y, first->yaw);
+    /* 当前节点就是目标节点时无需再发导航。
+     * 原逻辑会把同一坐标作为起点和终点压入两次，导致重复微调。 */
+    if (path_count == 1) {
+        return 0;
+    }
+
+    /* 起点就是当前已到达的节点，只用于共线计算，不再压入导航队列。
+     * 否则每次规划都会先对当前点重复导航一次，表现为额外转向/微调。 */
     int last_kept = 0;   /* 上一个保留节点在 nav_path_nodes 里的下标 */
 
     /* 中间节点：与前后两保留点不共线才保留 */

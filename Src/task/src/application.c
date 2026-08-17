@@ -120,18 +120,18 @@ void AppInit(void)
                      A_RETURN_NOMINAL_Y_M + A_RETURN_COMPENSATION_Y_M,
                      -1.57f);
 
-    pC[0] = POSITION(0.0f, -1.90f, 0.0f);
-    pC[1] = POSITION(0.45f, -1.90f,  0.0f);
-    pC[2] = POSITION(0.95f, -1.90f,  0.0f);
-    pC[3] = POSITION(1.45f, -1.90f, 0.0f);
-    pC[4] = POSITION(1.95f, -1.90f,  0.0f);
-    pC[5] = POSITION(2.45f, -1.90f,  0.0f);
-    pC[6] = POSITION(2.45f, -2.61f,  -3.14f);
-    pC[7] = POSITION(1.95f, -2.61f,  -3.14f);
-    pC[8] = POSITION(1.45f, -2.61f,  -3.14f);
-    pC[9] = POSITION(0.95f, -2.61f,  -3.14f);
-    pC[10] = POSITION(0.45f, -2.61f, -3.14f);
-    pC[11] = POSITION(0.00f, -2.61f, -3.14f);
+    pC[0] = POSITION(0.0f, -1.95f, 0.0f);
+    pC[1] = POSITION(0.45f, -1.95f,  0.0f);
+    pC[2] = POSITION(0.95f, -1.95f,  0.0f);
+    pC[3] = POSITION(1.45f, -1.95f, 0.0f);
+    pC[4] = POSITION(1.95f, -1.95f,  0.0f);
+    pC[5] = POSITION(2.45f, -1.95f,  0.0f);
+    pC[6] = POSITION(2.45f, -2.66f,  -3.14f);
+    pC[7] = POSITION(1.95f, -2.66f,  -3.14f);
+    pC[8] = POSITION(1.45f, -2.66f,  -3.14f);
+    pC[9] = POSITION(0.95f, -2.66f,  -3.14f);
+    pC[10] = POSITION(0.45f, -2.66f, -3.14f);
+    pC[11] = POSITION(0.00f, -2.66f, -3.14f);
 
     NavSimpefyInit();   // 初始化 C 区导航链表（环形链表 + 当前节点）
 }
@@ -319,7 +319,7 @@ void AppC(void)
             } else if (fruit_id >= 9) {
                 grab_y = -0.28f;                    // 往右
             } else {
-                // 中间：w 在 rightGruop(y=-2.61)→往左(+)，在 LeftGruop(y=-1.90)→往右(-)
+                // 中间：w 在 rightGruop(y=-2.66)→往左(+)，在 LeftGruop(y=-1.95)→往右(-)
                 grab_y = (w->y < -2.0f) ? 0.28f : -0.28f;
             }
             struct GrabReq_t req = {0.0f, grab_y, 1, fruit_types[k]};
