@@ -28,6 +28,19 @@ typedef enum {
     VOICE_CLIP_MATURE,
     VOICE_CLIP_INMATURE,
     VOICE_CLIP_BAD,
+    /* 导航点播报数字 1~12（新语音 00021~00032） */
+    VOICE_CLIP_NAV_1 = 21,
+    VOICE_CLIP_NAV_2,
+    VOICE_CLIP_NAV_3,
+    VOICE_CLIP_NAV_4,
+    VOICE_CLIP_NAV_5,
+    VOICE_CLIP_NAV_6,
+    VOICE_CLIP_NAV_7,
+    VOICE_CLIP_NAV_8,
+    VOICE_CLIP_NAV_9,
+    VOICE_CLIP_NAV_10,
+    VOICE_CLIP_NAV_11,
+    VOICE_CLIP_NAV_12,
     VOICE_CLIP_MUSIC = 99,
 } VoiceClip;
 
@@ -39,6 +52,12 @@ bool Voice_Play(VoiceClip clip);
 
 /* Queue "fruit name + quantity". Quantity is limited to 1..10. */
 bool Voice_PlayFruit(VoiceClip fruit, uint8_t quantity);
+
+/* 播报导航点编号 (1~12)，对应语音 00021~00032 */
+bool Voice_PlayNavPoint(uint8_t point);
+
+/* 播报数字 (1~10)，对应语音 00001~00010（抓取个数等） */
+bool Voice_PlayNumber(uint8_t number);
 
 /* Queue a stop command. */
 bool Voice_Stop(void);

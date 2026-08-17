@@ -204,6 +204,7 @@ void AppA(void)
         /* 复位可能残留的完成信号（上次运行超时中止后遗留） */
         NavigationResetNotify();
         GrabResetNotify();
+        GrabResetCount();   // 复位抓取果实计数
         A_s = 2;
         break;
     case 2:
@@ -390,6 +391,11 @@ void AppC(void)
         }
         printf("\r\n");
 #endif
+
+        /* 扫完二维码后播报导航点顺序（语音 00021~00032 对应数字 1~12） */
+        for (uint8_t i = 0; i < nav_group_len; i++) {
+            Voice_PlayNavPoint(nav_group[i]);
+        }
         appCState = 4;
         break;
 
@@ -445,6 +451,18 @@ void AppC(void)
 #endif
         }
         NavPathQueueClear();   // 清空可能残留的路点
+
+        /* C 区任务结束：停靠 UpPoint[1] (2.55,-3.02)、车头朝 -PI/2。
+         * 抓取个数已在每次成功抓取时单独播报，这里不再汇总播报。 */
+        {
+            struct NavListItem* up = NavGetUpPoint1();
+            DebugStepWait("C nav up");
+            Navigation_Req(up->x, up->y, up->yaw);
+            if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
+                printf("[APP] C up nav timeout\r\n");
+            }
+        }
+
         AppS = APPSTATE_IDLE;
         appCState = 0;
     }

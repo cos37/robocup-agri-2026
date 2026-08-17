@@ -61,6 +61,7 @@ static uint8_t  g_decide_retry  = 0;    // 决策重试计数
 static uint32_t g_voice_wait_enter = 0; // 进入 G_VOICE_WAIT 的时刻(ms)
 static uint8_t  g_swing_step = 0;       // 无目标时 J0 摆动步数（0=未开始）
 static float    g_j0_swing_ref = 0.0f;  // 进入摆动时的 J0 参考角
+static uint8_t  g_grab_count = 0;       // 抓取果实计数（成功夹取次数）
 #define GRAB_MAX_RETRY 3
 #define DECIDE_RETRY_MAX 5               // 决策重试总上限（含 timeout / QR_NOT_READY / NO_TARGET）
 #define NO_DETECT_THRESH  3              // 连续无检测阈值，触发 pitch 调整
@@ -458,6 +459,8 @@ static void GrabWait(void)
 {
     if (IsArmFree()) {
         GrabClose();
+        g_grab_count++;   // 夹取成功，计数 +1
+        Voice_PlayNumber(g_grab_count);   // 每抓到一个果子就单独播报当前抓取个数
         vTaskDelay(pdMS_TO_TICKS(400));
         // 抓完直接用抓取目标坐标抬升，不依赖 FK
         printf("[GRAB] grip done, lift from (%.3f,%.3f) to z=%.3f\r\n",
@@ -647,4 +650,15 @@ void GrabResetNotify(void)
         while (xSemaphoreTake(g_grab_done_sem, 0) == pdTRUE) {
         }
     }
+}
+
+/* 抓取果实计数：成功夹取次数，供 C 区结束后播报 */
+uint8_t GrabGetCount(void)
+{
+    return g_grab_count;
+}
+
+void GrabResetCount(void)
+{
+    g_grab_count = 0;
 }

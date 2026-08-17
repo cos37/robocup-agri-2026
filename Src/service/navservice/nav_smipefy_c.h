@@ -59,6 +59,7 @@ void NavPathQueueClear(void);
 
 struct NavListItem* NavGetHead(void);
 struct NavListItem* NavGetQRPoint(void);
+struct NavListItem* NavGetUpPoint1(void);
 void NavSetCurrent(struct NavListItem* node);
 struct NavListItem* NavGetCurrent(void);
 void FuritMapping(uint8_t fruit_id, struct NavListItem** WayPoint1,

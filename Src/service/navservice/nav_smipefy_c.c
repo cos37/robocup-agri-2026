@@ -69,6 +69,9 @@ void NavSimpefyInit(void)
         AddNavListItemTail(&head, p);
     }
 
+    /* UpPoint[1] (2.55,-3.02) 为 C 区任务结束后的停靠点，车头朝向 -PI/2 */
+    UpPoint[1].yaw = -PI / 2.0f;
+
     /* 右侧抓取节点 (x = 1.95, 1.45, 0.95, 0.45)，在下面一行 y=-2.61 */
     for (int i = 0; i < 4; i++) {
         p = &rightGruop[i];
@@ -336,6 +339,11 @@ struct NavListItem* NavGetCurrent(void)
 struct NavListItem* NavGetQRPoint(void)
 {
     return &QR_Point;
+}
+
+struct NavListItem* NavGetUpPoint1(void)
+{
+    return &UpPoint[1];
 }
 
 /* 沿链表数 from→to 的最少步数（跳过 head 哨兵），不可达返回 -1 */

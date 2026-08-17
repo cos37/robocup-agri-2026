@@ -18,4 +18,8 @@ bool GrabNotifyWait(uint32_t timeout_ms);
 /* 清掉残留的完成信号，供一次运行开始前复位 */
 void GrabResetNotify(void);
 
+/* 抓取果实计数（成功夹取次数），供 C 区结束后播报 */
+uint8_t GrabGetCount(void);
+void GrabResetCount(void);
+
 #endif
