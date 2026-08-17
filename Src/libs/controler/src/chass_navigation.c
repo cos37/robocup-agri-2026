@@ -198,7 +198,7 @@ static void Navigation_IDLE_Func(void)
 #define ALIGN_FF_BASE    0.6f     // 前馈基础值
 #define ALIGN_FF_THRESH  0.15f    // 前馈启用误差阈值
 #define MAX_ANGULAR      1.2f     // 最大角速度 (rad/s)
-#define ALIGN_ERR_THRESH 0.03f    // 对准完成误差阈值 (rad)
+#define ALIGN_ERR_THRESH 0.0872665f // 对准完成误差阈值：5 度 (rad)
 
 static void Navigation_TALIGN_Func(void)
 {
@@ -394,7 +394,7 @@ static void Navigation_MOVING_Func(void)
 #define ARRIVED_ANGULAR_KP      2.0f    // 航向比例系数
 #define ARRIVED_ANGULAR_KD      0.1f    // 航向微分系数
 #define ARRIVED_MAX_ANGULAR     0.6f    // 微调最大角速度 (rad/s)
-#define ARRIVED_ERR_THRESH      0.02f   // 对准完成阈值 (rad)
+#define ARRIVED_ERR_THRESH      0.0872665f // 到点对准完成阈值：5 度 (rad)
 
 /**
  * @brief 到达后的航向微调，完成后自动切回 IDLE
