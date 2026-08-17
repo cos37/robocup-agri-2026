@@ -36,6 +36,14 @@ struct Position {
 #define A_RETURN_COMPENSATION_X_M  0.10f
 #define A_RETURN_COMPENSATION_Y_M  0.00f
 
+/*
+ * 去二维码点的途中保留 10 cm 实物偏移以避开障碍；安全到达二维码点后，
+ * 将逻辑 X 坐标向前校正 8 cm，使后续 C 区抓取路线只保留约 2 cm 偏移。
+ * 这里只校正里程计坐标，不驱动车辆产生额外移动。
+ */
+#define C_QR_OFFSET_RELEASE_X_M     0.08f
+#define C_QR_OFFSET_RELEASE_Y_M     0.00f
+
 
 
 void GrabALeftRight(struct Position p,int l_r)
@@ -221,6 +229,12 @@ void AppC(void)
         // 跑到二维码观测点
         Navigation_Req(pC[11].x, pC[11].y, -PI / 2);
         NavigationWaitDone(portMAX_DELAY);
+
+        Robot_ApplyPositionCorrection(C_QR_OFFSET_RELEASE_X_M,
+                                      C_QR_OFFSET_RELEASE_Y_M);
+        printf("[APP] QR reached; released 8cm route offset, pose x=%.3f y=%.3f yaw=%.3f\r\n",
+               g_robot_pos.x, g_robot_pos.y, g_robot_pos.yaw);
+
         NavSetCurrent(NavGetQRPoint());   // 到达 QR 点，记为当前节点
         appCState = 1;
         break;
