@@ -263,6 +263,20 @@ void AppC(void)
 
         // 收二维码：20ms 超时，count>0 才算成功
         if (xQueueReceive(qr_position_queue, &qr_msg, pdMS_TO_TICKS(20)) == pdTRUE && qr_msg.count > 0) {
+            /*
+             * 扫描摆动可能让车体产生小角度偏移。先让机械臂底座回到扫描中心，
+             * 等待机械振动停止，再单独用陀螺仪把车体回正到二维码朝向。
+             */
+            Chass_SetSpeed(0.0f, 0.0f);
+            GetJoint(0)->write_angle(base_ref_angle);
+            vTaskDelay(pdMS_TO_TICKS(500));
+
+            if (Navigation_AlignYaw(-PI / 2.0f) == 0) {
+                NavigationWaitDone(portMAX_DELAY);
+            } else {
+                printf("[APP] QR yaw realign request failed\r\n");
+            }
+
             appCState = 3;
             break;
         }

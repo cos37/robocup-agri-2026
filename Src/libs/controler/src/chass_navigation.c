@@ -16,7 +16,8 @@ typedef enum {
     NAVIGATION_STATE_MOVING       = 2,  // 导航巡航直线行走
     NAVIGATION_STATE_ARRIVED      = 3,  // 到达目的地，进行航向微调
     NAVIGATION_STATE_REVERSE_TARGET_ALIGN      = 4,  // 目标点在小车车尾处，使用倒车模式 
-    NAVIGATION_STATE_REVERSE_MOVING = 5 ,
+    NAVIGATION_STATE_REVERSE_MOVING = 5,
+    NAVIGATION_STATE_YAW_ALIGN    = 6,  // 只校正航向，不改变 X/Y
 } Navigation_State_t;
 
 typedef struct {
@@ -24,6 +25,18 @@ typedef struct {
     float y;
     float yaw;
 } position_t;
+
+typedef enum {
+    NAV_REQUEST_MOVE = 0,
+    NAV_REQUEST_ALIGN_YAW = 1,
+} Navigation_Request_Type_t;
+
+typedef struct {
+    float x;
+    float y;
+    float yaw;
+    Navigation_Request_Type_t type;
+} Navigation_Request_t;
 
 QueueHandle_t nav_req_queue;
 static SemaphoreHandle_t nav_done_sem = NULL;
@@ -42,6 +55,7 @@ static void Navigation_MOVING_Func(void);
 static void Navigation_ARRIVED_Func(void);
 static void Navigation_Reverse_TARGET_ALIGN_Func(void);
 static void Navigation_Reverse_MOVING_Func(void);
+static void Navigation_YAW_ALIGN_Func(void);
 
 /*============================ 公共接口 ============================*/
 
@@ -51,7 +65,7 @@ static void Navigation_Reverse_MOVING_Func(void);
  */
 void ChassNavigationInit(void)
 {
-    nav_req_queue = xQueueCreate(1, 3 * sizeof(float));
+    nav_req_queue = xQueueCreate(1, sizeof(Navigation_Request_t));
     nav_done_sem = xSemaphoreCreateBinary();
 }
 
@@ -81,6 +95,9 @@ void Chass_NavigationControl(void)
             break;
         case NAVIGATION_STATE_REVERSE_MOVING:
             Navigation_Reverse_MOVING_Func();
+            break;
+        case NAVIGATION_STATE_YAW_ALIGN:
+            Navigation_YAW_ALIGN_Func();
             break;
         default:
             Navigation_IDLE_Func();
@@ -114,12 +131,34 @@ uint8_t Navigation_Req(float aimX, float aimY, float yaw)
     // } else {
     //     return -1;
     // }
-    float aim[3] = {0};
-    aim[0] = aimX;
-    aim[1] = aimY;
-    aim[2] = yaw;
-    if (xQueueSend(nav_req_queue, &aim[0], pdMS_TO_TICKS(1)) != pdPASS) {
+    Navigation_Request_t request = {
+        .x = aimX,
+        .y = aimY,
+        .yaw = yaw,
+        .type = NAV_REQUEST_MOVE,
+    };
+    if (xQueueSend(nav_req_queue, &request, pdMS_TO_TICKS(1)) != pdPASS) {
         printf("[WARN] Nav queue full, send failed!\r\n");
+        return -1;
+    }
+    return 0;
+}
+
+/**
+ * @brief 只校正车体航向，不改变目标 X/Y
+ * @param yaw 目标航向（弧度）
+ * @return 0 成功，-1 队列忙
+ */
+uint8_t Navigation_AlignYaw(float yaw)
+{
+    Navigation_Request_t request = {
+        .x = 0.0f,
+        .y = 0.0f,
+        .yaw = yaw,
+        .type = NAV_REQUEST_ALIGN_YAW,
+    };
+    if (xQueueSend(nav_req_queue, &request, pdMS_TO_TICKS(1)) != pdPASS) {
+        printf("[WARN] Yaw align queue full, send failed!\r\n");
         return -1;
     }
     return 0;
@@ -155,15 +194,22 @@ void NavigationWaitDone(uint32_t timeout_ms)
  */
 static void Navigation_IDLE_Func(void)
 {
-    float raw_msg[3] = {0};
+    Navigation_Request_t request = {0};
 
-    if (xQueueReceive(nav_req_queue, &raw_msg[0], portMAX_DELAY) != pdTRUE) {
+    if (xQueueReceive(nav_req_queue, &request, portMAX_DELAY) != pdTRUE) {
         return;
     }
 
-    target.x = raw_msg[0];
-    target.y = raw_msg[1];
-    target.yaw = raw_msg[2];
+    target.x = request.x;
+    target.y = request.y;
+    target.yaw = request.yaw;
+
+    if (request.type == NAV_REQUEST_ALIGN_YAW) {
+        printf("[NAV] yaw-only align start: target=%.2f deg\r\n",
+               target.yaw * 57.29578f);
+        navigation_state = NAVIGATION_STATE_YAW_ALIGN;
+        return;
+    }
 
     start.x = g_robot_pos.x;
     start.y = g_robot_pos.y;
@@ -484,6 +530,62 @@ static void Navigation_ARRIVED_Func(void)
     // 6. 更新状态
     last_err = err;
     last_time = now;
+}
+
+/*------------------ 单独航向回正状态 (YAW_ALIGN) ------------------*/
+
+#define YAW_ALIGN_KP                 2.0f
+#define YAW_ALIGN_MIN_ANGULAR        0.03f      // 约对应轮端 1 rpm，避免低速取整为零
+#define YAW_ALIGN_MAX_ANGULAR        0.20f      // 小角度慢速回正
+#define YAW_ALIGN_ERR_THRESH         0.00872665f // 0.5 度
+#define YAW_ALIGN_STABLE_TIME_MS     200U
+
+static void Navigation_YAW_ALIGN_Func(void)
+{
+    static bool first = true;
+    static uint32_t stable_start = 0U;
+
+    if (first) {
+        stable_start = 0U;
+        first = false;
+        Chass_SetSpeed(0.0f, 0.0f);
+    }
+
+    float err = target.yaw - g_robot_pos.yaw;
+    if (err > PI) {
+        err -= TWO_PI;
+    } else if (err < -PI) {
+        err += TWO_PI;
+    }
+
+    uint32_t now = HAL_GetTick();
+    if (fabsf(err) < YAW_ALIGN_ERR_THRESH) {
+        Chass_SetSpeed(0.0f, 0.0f);
+        if (stable_start == 0U) {
+            stable_start = now;
+        } else if ((uint32_t)(now - stable_start) >= YAW_ALIGN_STABLE_TIME_MS) {
+            printf("[NAV] yaw-only align done: yaw=%.2f deg err=%.2f deg\r\n",
+                   g_robot_pos.yaw * 57.29578f, err * 57.29578f);
+            navigation_state = NAVIGATION_STATE_IDLE;
+            stable_start = 0U;
+            first = true;
+        }
+        return;
+    }
+    stable_start = 0U;
+
+    float angular_speed = YAW_ALIGN_KP * err;
+    if (angular_speed > YAW_ALIGN_MAX_ANGULAR) {
+        angular_speed = YAW_ALIGN_MAX_ANGULAR;
+    } else if (angular_speed < -YAW_ALIGN_MAX_ANGULAR) {
+        angular_speed = -YAW_ALIGN_MAX_ANGULAR;
+    } else if (angular_speed > 0.0f && angular_speed < YAW_ALIGN_MIN_ANGULAR) {
+        angular_speed = YAW_ALIGN_MIN_ANGULAR;
+    } else if (angular_speed < 0.0f && angular_speed > -YAW_ALIGN_MIN_ANGULAR) {
+        angular_speed = -YAW_ALIGN_MIN_ANGULAR;
+    }
+
+    Chass_SetSpeed(0.0f, angular_speed);
 }
 
 /*------------------ 倒车对准状态 (REVERSE_TARGET_ALIGN) ------------------*/

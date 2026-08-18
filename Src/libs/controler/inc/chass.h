@@ -41,6 +41,8 @@ int32_t Chass_LeftSpeed(void);
 int32_t Chass_RightSpeed(void);
 void Chass_SetSpeed(float liner,float angler);
 uint8_t Navigation_Req(float aimX,float aimY,float yaw);
+/* 只校正车体航向，不改变 X/Y；完成后可用 NavigationWaitDone 等待。 */
+uint8_t Navigation_AlignYaw(float yaw);
 bool NavigationISFree(void);
 void NavigationWaitDone(uint32_t timeout_ms);
 void ChassNavigationInit(void);
