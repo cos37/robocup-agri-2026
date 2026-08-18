@@ -56,6 +56,20 @@ bool Voice_PlayFruit(VoiceClip fruit, uint8_t quantity);
 /* 播报导航点编号 (1~12)，对应语音 00021~00032 */
 bool Voice_PlayNavPoint(uint8_t point);
 
+/**
+ * @brief 按二维码顺序完整播报 C 区任务。
+ *
+ * 每一项依次播报“点位号 + 目标蔬菜名称”，并等待每段音频播放完成；
+ * 全部播报完成后函数才返回。
+ *
+ * @param positions C 区点位编号数组，范围 1~12
+ * @param types      蔬菜类型数组，范围 11~16
+ * @param count      有效任务数量，范围 1~8
+ * @return true 全部播报完成；false 参数或播放异常
+ */
+bool Voice_AnnounceCOrder(const uint8_t *positions, const uint8_t *types,
+                          uint8_t count);
+
 /* 播报数字 (1~10)，对应语音 00001~00010（抓取个数等） */
 bool Voice_PlayNumber(uint8_t number);
 

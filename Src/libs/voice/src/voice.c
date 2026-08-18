@@ -8,7 +8,7 @@
 #include <string.h>
 
 /**
- * 00001~00020: 语音播报文件
+ * 00001~00032: 语音播报文件
  * 00001~00010: 播报数字 1~10
  * 00011~00016: 播报水果名称
  * 11 苹果
@@ -26,6 +26,7 @@
 
 #define VOICE_QUEUE_LENGTH  12U
 #define VOICE_VOLUME        28U
+#define VOICE_CLIP_TIMEOUT_MS 5000U
 #define JQ8X00_FLASH        0x02U
 
 typedef enum {
@@ -248,6 +249,62 @@ static void Voice_QueryStatus(void)
     frame[2] = 0x00U;                        /* LEN: 无数据 */
     frame[3] = frame[0] + frame[1] + frame[2]; /* CHKSUM */
     (void)HAL_UART_Transmit(&huart5, frame, 4, HAL_MAX_DELAY);
+}
+
+/* 直接播放一段语音，并用 DTM 状态查询等待它真正结束。二维码顺序播报
+ * 发生在 C 区抓取开始前，此时水果识别播报队列尚未工作。 */
+static bool Voice_PlayClipAndWait(VoiceClip clip)
+{
+    const char *path = Voice_Path(clip);
+    TickType_t start_tick;
+
+    if (path == NULL) {
+        return false;
+    }
+
+    voice_play_done = 0;
+    Voice_PlayPath(path);
+    start_tick = xTaskGetTickCount();
+    vTaskDelay(pdMS_TO_TICKS(150U));
+
+    while (!voice_play_done) {
+        Voice_QueryStatus();
+        vTaskDelay(pdMS_TO_TICKS(50U));
+
+        uint32_t elapsed_ms =
+            (uint32_t)((xTaskGetTickCount() - start_tick) * portTICK_PERIOD_MS);
+        if (elapsed_ms >= VOICE_CLIP_TIMEOUT_MS) {
+            Voice_SendCommand(0x03U, NULL, 0U);
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Voice_AnnounceCOrder(const uint8_t *positions, const uint8_t *types,
+                          uint8_t count)
+{
+    if (positions == NULL || types == NULL || count == 0U || count > 8U) {
+        return false;
+    }
+
+    for (uint8_t index = 0U; index < count; ++index) {
+        uint8_t point = positions[index];
+        uint8_t type = types[index];
+
+        if (point < 1U || point > 12U || type < 11U || type > 16U) {
+            return false;
+        }
+
+        VoiceClip point_clip =
+            (VoiceClip)(VOICE_CLIP_NAV_1 + point - 1U);
+        if (!Voice_PlayClipAndWait(point_clip) ||
+            !Voice_PlayClipAndWait((VoiceClip)type)) {
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(100U));
+    }
+    return true;
 }
 
 /* ---- UART5 接收中断回调 ---- */

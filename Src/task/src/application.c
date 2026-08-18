@@ -318,9 +318,12 @@ void AppC(void)
         }
         printf("\r\n");
 
-        /* 按二维码给出的顺序播报导航点编号。 */
-        for (uint8_t i = 0; i < nav_group_len; i++) {
-            Voice_PlayNavPoint(nav_group[i]);
+        /* 比赛规则要求先播报完整采收顺序。逐项播报“点位号 + 目标
+         * 蔬菜名称”，并等待全部播完后再开始 C 区导航。 */
+        if (Voice_AnnounceCOrder(nav_group, fruit_types, nav_group_len)) {
+            printf("[APP] C harvest order announced\r\n");
+        } else {
+            printf("[APP] C harvest order announce failed\r\n");
         }
         appCState = 4;
         break;
