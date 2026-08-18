@@ -11,11 +11,14 @@
 /* ========================= A 区 ========================= */
 extern SemaphoreHandle_t g_grab_done_sem;
 
+#define GRAB_HARVEST_KIND_COUNT 6U
+
 void CreateGrabACTask(UBaseType_t priority, UBaseType_t stack_size);
 void GrabNotifyWait(uint32_t timeout_ms);
 
-/* 成功执行夹取的累计次数。 */
+/* 已成功放入收集箱的果蔬统计，数组顺序为类型 11~16。 */
 uint8_t GrabGetCount(void);
 void GrabResetCount(void);
+void GrabGetHarvestCounts(uint8_t counts[GRAB_HARVEST_KIND_COUNT]);
 
 #endif

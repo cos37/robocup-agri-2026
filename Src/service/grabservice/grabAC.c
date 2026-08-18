@@ -75,7 +75,8 @@ static uint8_t  g_fruit_type = 0;       // 二维码给出的期望水果种类
 static uint8_t  g_decide_retry  = 0;    // 决策重试计数
 static uint8_t  g_type_retry    = 0;    // K230 类型查询重试计数
 static uint32_t g_voice_wait_enter = 0; // 进入 G_VOICE_WAIT 的时刻(ms)
-static uint8_t  g_grab_count = 0;       // 成功执行夹取的累计次数
+static uint8_t  g_harvest_counts[GRAB_HARVEST_KIND_COUNT] = {0};
+static uint8_t  g_pending_harvest_type = 0; // 本轮待成功放箱的类型 11~16
 #define GRAB_MAX_RETRY 3
 #define DECIDE_RETRY_MAX 3               // 决策 NO_TARGET 重试上限
 #define TYPE_RETRY_MAX    3               // 首次返回无目标时再查询次数
@@ -144,6 +145,7 @@ static void GrabIdle(void)
     g_type_retry = 0;
     g_voice_wait_enter = 0;
     g_no_detect_count = 0;
+    g_pending_harvest_type = 0;
 
     // 机械臂先延伸到目标上方；决策（是否抓）在拿到类型之后再判断
     ArmReqThen(G_DETECT_MOVE,
@@ -325,6 +327,15 @@ static void GrabGetType(void)
                detected, g_fruit_type);
     }
 
+    /* 只统计成熟且不是坏果的实际识别类型；真正增加数量要等释放到
+     * 收集箱的位置成功到达并张开夹爪之后。 */
+    if ((g_fruit.lable & OBJ_RIPE) && !(g_fruit.lable & OBJ_GOOFF)) {
+        uint8_t detected = FruitNameToCode(g_fruit.name);
+        if (detected >= FRUIT_APPLE && detected <= FRUIT_ONION) {
+            g_pending_harvest_type = detected;
+        }
+    }
+
     g_look_flush = true;
     {
         uint8_t cmd = K230_GET_DXDY;
@@ -435,8 +446,6 @@ static void GrabWait(void)
 {
     if (IsArmFree()) {
         GrabClose();
-        g_grab_count++;
-        Voice_PlayNumber(g_grab_count);
         vTaskDelay(pdMS_TO_TICKS(400));
         // 抓完直接用抓取目标坐标抬升，不依赖 FK
         printf("[GRAB] grip done, lift from (%.3f,%.3f) to z=%.3f\r\n",
@@ -494,6 +503,16 @@ static void GrabReleaseWait(void)
     if (IsArmFree()) {
         GrabOpen();
         vTaskDelay(pdMS_TO_TICKS(400));
+        if (g_pending_harvest_type >= FRUIT_APPLE &&
+            g_pending_harvest_type <= FRUIT_ONION) {
+            uint8_t index = (uint8_t)(g_pending_harvest_type - FRUIT_APPLE);
+            if (g_harvest_counts[index] < 255U) {
+                g_harvest_counts[index]++;
+            }
+            printf("[GRAB] harvested type=%u count=%u\r\n",
+                   g_pending_harvest_type, g_harvest_counts[index]);
+        }
+        g_pending_harvest_type = 0;
         g_state = G_DONE;
         return;
     }
@@ -503,6 +522,7 @@ static void GrabReleaseWait(void)
         printf("[GRAB] release_wait arm error: %d, skip to done\r\n", ArmGetError());
         ArmClearError();
         GrabOpen();
+        g_pending_harvest_type = 0;
         g_state = G_DONE;
     }
 }
@@ -616,10 +636,27 @@ void GrabNotifyWait(uint32_t timeout_ms)
 
 uint8_t GrabGetCount(void)
 {
-    return g_grab_count;
+    uint16_t total = 0U;
+    for (uint8_t i = 0U; i < GRAB_HARVEST_KIND_COUNT; ++i) {
+        total += g_harvest_counts[i];
+    }
+    return (total > 255U) ? 255U : (uint8_t)total;
 }
 
 void GrabResetCount(void)
 {
-    g_grab_count = 0;
+    for (uint8_t i = 0U; i < GRAB_HARVEST_KIND_COUNT; ++i) {
+        g_harvest_counts[i] = 0U;
+    }
+    g_pending_harvest_type = 0U;
+}
+
+void GrabGetHarvestCounts(uint8_t counts[GRAB_HARVEST_KIND_COUNT])
+{
+    if (counts == NULL) {
+        return;
+    }
+    for (uint8_t i = 0U; i < GRAB_HARVEST_KIND_COUNT; ++i) {
+        counts[i] = g_harvest_counts[i];
+    }
 }

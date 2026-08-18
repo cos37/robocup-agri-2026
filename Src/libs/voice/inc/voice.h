@@ -70,6 +70,14 @@ bool Voice_PlayNavPoint(uint8_t point);
 bool Voice_AnnounceCOrder(const uint8_t *positions, const uint8_t *types,
                           uint8_t count);
 
+/**
+ * @brief 按种类逐项播报收获统计：“果蔬名称 + 数量”。
+ * @param counts    类型 11~16 对应的数量数组
+ * @param count_len 数组长度，必须为 6
+ * @return true 至少播报一类且全部完成；false 无数据或播放异常
+ */
+bool Voice_AnnounceHarvestSummary(const uint8_t *counts, uint8_t count_len);
+
 /* 播报数字 (1~10)，对应语音 00001~00010（抓取个数等） */
 bool Voice_PlayNumber(uint8_t number);
 

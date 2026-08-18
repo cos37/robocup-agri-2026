@@ -59,6 +59,8 @@ void NavPathQueueClear(void);
 
 struct NavListItem* NavGetHead(void);
 struct NavListItem* NavGetQRPoint(void);
+/* C 区右下转角，也是二号车收集更换区停车点 (2.40, -2.66)。 */
+struct NavListItem* NavGetRightLowerTurnPoint(void);
 void NavSetCurrent(struct NavListItem* node);
 struct NavListItem* NavGetCurrent(void);
 void FuritMapping(uint8_t fruit_id, struct NavListItem** WayPoint1,

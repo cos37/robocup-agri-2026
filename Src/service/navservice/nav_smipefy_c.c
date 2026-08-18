@@ -343,6 +343,11 @@ struct NavListItem* NavGetQRPoint(void)
     return &QR_Point;
 }
 
+struct NavListItem* NavGetRightLowerTurnPoint(void)
+{
+    return &UpPoint[1];
+}
+
 /* 沿链表数 from→to 的最少步数（跳过 head 哨兵），不可达返回 -1 */
 static int NavCountSteps(struct NavListItem* from, struct NavListItem* to)
 {

@@ -308,6 +308,49 @@ bool Voice_AnnounceCOrder(const uint8_t *positions, const uint8_t *types,
     return true;
 }
 
+bool Voice_AnnounceHarvestSummary(const uint8_t *counts, uint8_t count_len)
+{
+    bool announced = false;
+
+    if (counts == NULL || count_len != 6U) {
+        return false;
+    }
+
+    for (uint8_t index = 0U; index < count_len; ++index) {
+        uint8_t quantity = counts[index];
+        if (quantity == 0U) {
+            continue;
+        }
+        /* 不增加音频文件：11~19 由现有“十”+“一~九”组合。 */
+        if (quantity > 19U) {
+            return false;
+        }
+
+        VoiceClip produce_clip = (VoiceClip)(VOICE_CLIP_APPLE + index);
+        if (!Voice_PlayClipAndWait(produce_clip)) {
+            return false;
+        }
+        if (quantity <= 10U) {
+            VoiceClip quantity_clip =
+                (VoiceClip)(VOICE_CLIP_NUM_1 + quantity - 1U);
+            if (!Voice_PlayClipAndWait(quantity_clip)) {
+                return false;
+            }
+        } else {
+            VoiceClip ones_clip =
+                (VoiceClip)(VOICE_CLIP_NUM_1 + quantity - 11U);
+            if (!Voice_PlayClipAndWait(VOICE_CLIP_NUM_10) ||
+                !Voice_PlayClipAndWait(ones_clip)) {
+                return false;
+            }
+        }
+        announced = true;
+        vTaskDelay(pdMS_TO_TICKS(150U));
+    }
+
+    return announced;
+}
+
 /* ---- UART5 接收中断回调 ---- */
 static void Voice_RxISR(void)
 {

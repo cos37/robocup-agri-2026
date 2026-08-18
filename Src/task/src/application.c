@@ -44,6 +44,10 @@ struct Position {
 #define C_QR_OFFSET_RELEASE_X_M     0.08f
 #define C_QR_OFFSET_RELEASE_Y_M     0.00f
 
+/* 二号车收集更换区：C 区右下转角 (2.40, -2.66)。到点后按场地
+ * 方向逆时针转 90°；若实车方向相反，只需改成 -PI / 2.0f。 */
+#define C_COLLECTION_YAW             (PI / 2.0f)
+
 
 
 void GrabALeftRight(struct Position p,int l_r)
@@ -363,6 +367,37 @@ void AppC(void)
             struct GrabReq_t req = {0.0f, grab_y, 1, fruit_types[k]};
             xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
             GrabNotifyWait(portMAX_DELAY);
+        }
+
+        /* 完成 C 区后沿现有链表回到右下转角（收集更换区）。 */
+        {
+            struct NavListItem *collection = NavGetRightLowerTurnPoint();
+            NavPathQueueClear();
+            NavPlanPath(NavGetHead(), NavGetCurrent(), collection);
+
+            NavWaypoint_t wp;
+            while (NavPathQueuePop(&wp)) {
+                Navigation_Req(wp.x, wp.y, wp.yaw);
+                NavigationWaitDone(portMAX_DELAY);
+            }
+            NavSetCurrent(collection);
+
+            /* 到点后原地逆时针转 90°并稳定停车。 */
+            if (Navigation_AlignYaw(C_COLLECTION_YAW) == 0) {
+                NavigationWaitDone(portMAX_DELAY);
+            } else {
+                printf("[APP] collection yaw align request failed\r\n");
+            }
+
+            /* 不增加额外语音，按种类逐项播报“名称 + 数量”。 */
+            uint8_t harvest_counts[GRAB_HARVEST_KIND_COUNT] = {0};
+            GrabGetHarvestCounts(harvest_counts);
+            if (Voice_AnnounceHarvestSummary(harvest_counts,
+                                             GRAB_HARVEST_KIND_COUNT)) {
+                printf("[APP] harvest summary announced\r\n");
+            } else {
+                printf("[APP] harvest summary announce failed\r\n");
+            }
         }
         AppS = APPSTATE_IDLE;
         appCState = 0;
