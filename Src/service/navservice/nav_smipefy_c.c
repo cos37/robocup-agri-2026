@@ -50,14 +50,14 @@ void NavSimpefyInit(void)
 
     /* 第一个点 TEMP */
     TempNode.x = 0.3f;
-    TempNode.y = -2.32f;
+    TempNode.y = -2.4f;
     AddNavListItemTail(&head, &TempNode);
 
     /* 左侧抓取节点 (x = 0.045, 0.545, 1.045, 1.545) */
     for (int i = 0; i < 4; i++) {
         p = &LeftGruop[i];
         p->x = 0.65f + 0.5f * i;
-        p->y = -2.32f;
+        p->y = -2.4f;
         AddNavListItemTail(&head, p);
     }
 
@@ -65,24 +65,21 @@ void NavSimpefyInit(void)
     for (int i = 0; i < 2; i++) {
         p = &UpPoint[i];
         p->x = 2.55f;
-        p->y = -2.32f - i * 0.7f;
+        p->y = -2.4f - i * 0.7f;
         AddNavListItemTail(&head, p);
     }
-
-    /* UpPoint[1] (2.55,-3.02) 为 C 区任务结束后的停靠点，车头朝向 -PI/2 */
-    UpPoint[1].yaw = -PI / 2.0f;
 
     /* 右侧抓取节点 (x = 1.95, 1.45, 0.95, 0.45)，在下面一行 y=-2.61 */
     for (int i = 0; i < 4; i++) {
         p = &rightGruop[i];
         p->x = 2.65f - 0.5f * (i + 1);
-        p->y =-3.02f;
+        p->y =-3.1f;
         AddNavListItemTail(&head, p);
     }
 
     /* QR 点：扫二维码时朝向 -pi/2，其余路点统一朝向 0.0f */
     QR_Point.x = 0.3f;
-    QR_Point.y = -3.02f;
+    QR_Point.y = -3.1f;
     QR_Point.yaw = -PI / 2.0f;
     AddNavListItemTail(&head, &QR_Point);
 

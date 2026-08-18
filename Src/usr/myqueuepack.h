@@ -148,11 +148,24 @@ struct GrabReq_t
     uint8_t fruit_type;      // 期望水果种类 (FRUIT_*)，仅 C区 (need_decision=1) 有效
 };
 
+/**
+ * @brief B 区抓取请求（观测位分左右，由外界确定）
+ *
+ * dir        观测方向：+1 右观测，-1 左观测（决定底座方位角）。
+ * fruit_type 期望水果种类 (FRUIT_*)，暂留，将来用于按树匹配。
+ */
+struct GrabBReq_t
+{
+    int8_t  dir;
+    uint8_t fruit_type;
+};
+
 extern QueueHandle_t k230_message_rx_queue;
 extern QueueHandle_t k230_cmd_tx_queue;
 extern QueueHandle_t arm_target_queue;
 extern QueueHandle_t language_queue;
 extern QueueHandle_t grab_ac_req;
+extern QueueHandle_t grab_b_req;
 extern QueueHandle_t tof_cmd_queue;
 extern QueueHandle_t tof_rx_queue;
 

@@ -386,6 +386,41 @@ bool Voice_IsAnnounceDone(void)
     return (announce_sub == 0);
 }
 
+/* 等待语音队列清空且 DTM 播放完成（空闲），避免连续播报互相覆盖 */
+bool Voice_WaitIdle(uint32_t timeout_ms)
+{
+    uint32_t start = HAL_GetTick();
+
+    /* 1) 先等 voice_queue 排空：确保 Voice_Task 已取出并发出播放命令。
+     *    若此时直接查 DTM 状态，会抢在 play 命令前得到“停止”，
+     *    导致 Voice_WaitIdle 提前返回，下一次播报把当前播报打断。 */
+    for (;;) {
+        if (voice_queue == NULL || uxQueueMessagesWaiting(voice_queue) == 0U) {
+            break;
+        }
+        if (HAL_GetTick() - start >= timeout_ms) {
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10U));
+    }
+
+    /* 2) 给 DTM 起播时间，避免 status query 抢在 play 命令前到达 */
+    vTaskDelay(pdMS_TO_TICKS(150U));
+
+    /* 3) 轮询 DTM 状态，直到返回“停止” */
+    for (;;) {
+        voice_play_done = 0;
+        Voice_QueryStatus();
+        vTaskDelay(pdMS_TO_TICKS(50U));
+        if (voice_play_done) {
+            return true;
+        }
+        if (HAL_GetTick() - start >= timeout_ms) {
+            return false;
+        }
+    }
+}
+
 void Voice_CreateAnnounceTask(UBaseType_t priority, uint16_t stack)
 {
     grab_c_voice_queue = xQueueCreate(4, sizeof(struct ObjMessage_t));

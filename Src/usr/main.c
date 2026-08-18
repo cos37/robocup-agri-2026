@@ -101,6 +101,7 @@ int main(void) {
     Create_ControrTask();
     CreateApplicationTask();
     CreateGrabACTask(8, 512);
+    CreateGrabBTask(8, 512);
     K230CreateLSTask(5, 1024);
     K230CreateSendTask(5, 512); //提高优先级，以免拿不到CPU
     Voice_CreateAnnounceTask(6,256);

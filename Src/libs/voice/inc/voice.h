@@ -115,4 +115,11 @@ void Voice_EnablePolling(void);
  */
 bool Voice_IsAnnounceDone(void);
 
+/**
+ * @brief 阻塞等待语音队列清空且 DTM 播放完成（空闲）
+ * @param timeout_ms 超时时间
+ * @return true 播报空闲；false 超时
+ */
+bool Voice_WaitIdle(uint32_t timeout_ms);
+
 #endif

@@ -186,20 +186,31 @@ void ChassCalibrateRightY(void)
  * 因此不读尾传感器，直接 x = TAIL_OFFENCE（墙在中心后方一个安装偏移处）。
  * 左传感器照 y=0 墙，y = -(读数 + LEFT_OFFENCE)。
  */
-void ChassCalibrateStartArea(void)
+bool ChassCalibrateStartArea(void)
 {
+#if !_USE_CALIBRATE
+    /* 备用方案：不激光校准，直接设固定初始坐标（传感器不可用 / 现场调试用） */
+    Robot_PosSet(0.20f, -0.51f);
+    printf("[CALIB] StartArea(备用): x=0.20 y=-0.51\r\n");
+    return true;
+#else
     /* X：尾部贴墙，直接取安装偏移 */
     float x = TAIL_OFFENCE;
 
     /* Y：只读左传感器 */
     uint16_t l_mm;
     if (TofReadAverage(left_tof_id, &l_mm) == 0) {
-        printf("[CALIB] 左传感器测距失败\r\n");
-        return;
+        printf("[CALIB] StartArea 校准失败：左传感器测距失败\r\n");
+        return false;
     }
     float y = -((float)l_mm / 1000.0f + LEFT_OFFENCE);
 
     bool ok = TryCalibrateFull(x, y);
     printf("[CALIB] StartArea: x=%.3f y=%.3f (%s)\r\n",
            x, y, ok ? "ok" : "rej");
+    if (!ok) {
+        printf("[CALIB] StartArea 校准失败：定位被拒\r\n");
+    }
+    return ok;
+#endif
 }

@@ -107,6 +107,8 @@ void GrabALeftRight(struct Position p,int l_r)
 // 全局变量
 enum AppState AppS = APPSTATE_IDLE;
 struct Position pA[5];
+struct Position pB[8];
+struct Position pBT;
 // struct Position pA2B;
 struct Position pC[12];
 
@@ -135,7 +137,18 @@ void AppInit(void)
     pA[1] = POSITION(1.48f, -0.52f, 0.0f);
     pA[2] = POSITION(1.98f, -0.52f, 0.0f);
     pA[3] = POSITION(2.48f, -0.52f, 0.0f);
-    pA[4] = POSITION(0.35f, -0.52f, 0.0f);
+    pA[4] = POSITION(0.3f, -0.52f, 0.0f);
+
+    pBT = POSITION(0.3f, -1.5f, 0.0f);
+    
+    pB[0] = POSITION(0.65f, -1.5f, 0.0f);
+    pB[1] = POSITION(0.98f, -1.5f, 0.0f);
+    pB[2] = POSITION(1.15f, -1.5f, 0.0f);
+    pB[3] = POSITION(1.48f, -1.5f, 0.0f);
+    pB[4] = POSITION(1.65f, -1.5f, 0.0f);
+    pB[5] = POSITION(1.98f, -1.5f, 0.0f);
+    pB[6] = POSITION(2.15f, -1.5f, 0.0f);
+    pB[7] = POSITION(2.48f, -1.5f, 0.0f);
 
     pC[0] = POSITION(0.0f, -1.90f, 0.0f);
     pC[1] = POSITION(0.45f, -1.90f,  0.0f);
@@ -148,7 +161,7 @@ void AppInit(void)
     pC[8] = POSITION(1.45f, -2.61f,  -3.14f);
     pC[9] = POSITION(0.95f, -2.61f,  -3.14f);
     pC[10] = POSITION(0.45f, -2.61f, -3.14f);
-    pC[11] = POSITION(0.3f, -3.0f, -PI);
+    pC[11] = POSITION(0.3f, -3.1f, -PI);
 
     NavSimpefyInit();   // 初始化 C 区导航链表（环形链表 + 当前节点）
 #if _DEBUG_STEP_
@@ -198,7 +211,12 @@ void AppA(void)
         * 左传感器解出的 y=-0.52 误判成"跳变过大"而拒，导致 y 停在 0。 */
         Voice_Play(VOICE_CLIP_TEAMINFOR);
         DebugStepWait("A calib start");
-        ChassCalibrateStartArea();
+        if (!ChassCalibrateStartArea()) {
+            printf("[APP] 起始区校准失败，拒绝启动\r\n");
+            A_s = 0;
+            AppS = APPSTATE_IDLE;
+            break;
+        }
         vTaskDelay(pdMS_TO_TICKS(100));
 
         /* 复位可能残留的完成信号（上次运行超时中止后遗留） */
@@ -249,13 +267,13 @@ void AppA(void)
             AppS = APPSTATE_IDLE;
             return;
         }
-        //跑完A区校准一次
-        DebugStepWait("A calib tailX");
-        ChassCalibrateTailX();
-        DebugStepWait("A calib leftY");
-        ChassCalibrateLeftY();
+        // //跑完A区校准一次
+        // DebugStepWait("A calib tailX");
+        // ChassCalibrateTailX();
+        // DebugStepWait("A calib leftY");
+        // ChassCalibrateLeftY();
         A_s = 0 ;
-        AppS = APPSTATE_B;
+        AppS = APPSTATE_C;
         break;
     default:
         break;
@@ -270,9 +288,71 @@ void AppA(void)
 
 void AppB(void)
 {
-    
-    
-    AppS = APPSTATE_C;
+    static uint8_t APPBS = 0;
+
+    switch (APPBS)
+    {
+    case 0:
+        /* 复位残留完成信号，准备 B 区 */
+        NavigationResetNotify();
+        GrabBResetNotify();
+        APPBS = 1;
+        break;
+
+    case 1:
+        /* 从 A 进 B：先到过渡点 pBT */
+        DebugStepWait("B nav pBT");
+        Navigation_Req(pBT.x, pBT.y, pBT.yaw);
+        if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
+            printf("[APP] B nav pBT timeout, abort\r\n");
+            AppS = APPSTATE_IDLE;
+            APPBS = 0;
+            return;
+        }
+        APPBS = 2;
+        break;
+
+    case 2:
+        /* 遍历 8 个点（PB0~PB7）：每个点抓一次，PB0 右、PB1 左、…交替 */
+        for (int i = 0; i < 8; i++) {
+            DebugStepWait("B nav");
+            Navigation_Req(pB[i].x, pB[i].y, pB[i].yaw);
+            if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
+                printf("[APP] B nav timeout, abort\r\n");
+                AppS = APPSTATE_IDLE;
+                APPBS = 0;
+                return;
+            }
+
+            /* 偶数点右(+1)，奇数点左(-1) */
+            DebugStepWait("B grab");
+            struct GrabBReq_t req = {.dir = (i % 2 == 0) ? 1 : -1, .fruit_type = 0};
+            xQueueSend(grab_b_req, &req, pdMS_TO_TICKS(1));
+            if (!GrabBNotifyWait(GRAB_TIMEOUT_MS)) {   // 阻塞等待播报完成
+                printf("[APP] B grab timeout, abort\r\n");
+                AppS = APPSTATE_IDLE;
+                APPBS = 0;
+                return;
+            }
+        }
+        APPBS = 3;
+        break;
+
+    case 3:
+        /* 抓完回 pBT，车头朝右 */
+        DebugStepWait("B nav back pBT");
+        Navigation_Req(pBT.x, pBT.y, -PI / 2.0f);
+        if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
+            printf("[APP] B back nav timeout, abort\r\n");
+        }
+        APPBS = 0;
+        AppS = APPSTATE_C;   
+        break;
+
+    default:
+        APPBS = 0;
+        break;
+    }
 }
 
 void AppC(void)
@@ -303,7 +383,7 @@ void AppC(void)
             break;
         }
         DebugStepWait("C calib rightY");
-        ChassCalibrateRightY();
+
         NavSetCurrent(NavGetQRPoint());   // 到达 QR 点，记为当前节点
         appCState = 1;
         break;
@@ -392,9 +472,10 @@ void AppC(void)
         printf("\r\n");
 #endif
 
-        /* 扫完二维码后播报导航点顺序（语音 00021~00032 对应数字 1~12） */
+        /* 扫完二维码后播报导航点顺序（语音 00021~00032 对应数字 1~12），等上一条播完再发 */
         for (uint8_t i = 0; i < nav_group_len; i++) {
             Voice_PlayNavPoint(nav_group[i]);
+            Voice_WaitIdle(3000);
         }
         appCState = 4;
         break;
@@ -452,14 +533,30 @@ void AppC(void)
         }
         NavPathQueueClear();   // 清空可能残留的路点
 
-        /* C 区任务结束：停靠 UpPoint[1] (2.55,-3.02)、车头朝 -PI/2。
-         * 抓取个数已在每次成功抓取时单独播报，这里不再汇总播报。 */
+        /* C 区任务结束：停靠 UpPoint[1] (2.55,-3.02)、车头朝 -PI/2，然后按种类播报抓取个数 */
         {
             struct NavListItem* up = NavGetUpPoint1();
             DebugStepWait("C nav up");
-            Navigation_Req(up->x, up->y, up->yaw);
+            Navigation_Req(up->x, up->y, -PI / 2.0f);
             if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
                 printf("[APP] C up nav timeout\r\n");
+            }
+        }
+
+        /* 按水果种类逐个播报抓取个数（0 个不报）。每段等上一条播完（队列空 + DTM 空闲）再发，避免覆盖 */
+        {
+            static const uint8_t fruit_codes[6] = {
+                FRUIT_APPLE, FRUIT_PEAR, FRUIT_NANGUA,
+                FRUIT_LAJIAO, FRUIT_TOMATO, FRUIT_ONION
+            };
+            for (uint8_t i = 0; i < 6; i++) {
+                uint8_t cnt = GrabGetCount(fruit_codes[i]);
+                if (cnt == 0) continue;
+                printf("[APP] fruit code=%u count=%u\r\n", fruit_codes[i], cnt);
+                Voice_Play((VoiceClip)fruit_codes[i]);   // 水果名
+                Voice_WaitIdle(3000);
+                Voice_PlayNumber(cnt);                    // 个数
+                Voice_WaitIdle(3000);
             }
         }
 

@@ -12,7 +12,7 @@
 /* ===== 常量配置 ===== */
 #define DETECT_Z       0.10f    // 观察高度 (base 系)
 #define TEMP_Z         0.20f    // 临时高度 (base 系)
-#define GRAB_Z        0.05f    // 抓取高度
+#define GRAB_Z        0.06f    // 抓取高度
 #define RELEASE_Z      0.18f    // 释放高度
 #define DETECT_PITCH     1.0472f  // A区观察姿态 (60°)
 #define DETECT_PITCH_C   1.3090f  // C区观察姿态 (75°)
@@ -61,7 +61,9 @@ static uint8_t  g_decide_retry  = 0;    // 决策重试计数
 static uint32_t g_voice_wait_enter = 0; // 进入 G_VOICE_WAIT 的时刻(ms)
 static uint8_t  g_swing_step = 0;       // 无目标时 J0 摆动步数（0=未开始）
 static float    g_j0_swing_ref = 0.0f;  // 进入摆动时的 J0 参考角
-static uint8_t  g_grab_count = 0;       // 抓取果实计数（成功夹取次数）
+/* 按水果种类分别计数（A区+C区 累加）。下标 = FRUIT code - FRUIT_APPLE：
+ * 0=苹果 1=梨 2=南瓜 3=辣椒 4=西红柿 5=洋葱 */
+static uint8_t  g_fruit_count[6] = {0};
 #define GRAB_MAX_RETRY 3
 #define DECIDE_RETRY_MAX 5               // 决策重试总上限（含 timeout / QR_NOT_READY / NO_TARGET）
 #define NO_DETECT_THRESH  3              // 连续无检测阈值，触发 pitch 调整
@@ -69,10 +71,10 @@ static uint8_t  g_grab_count = 0;       // 抓取果实计数（成功夹取次�
 #define PITCH_ADJ_MAX     4              // 无检测时 pitch 调整步数上限
 #define VOICE_WAIT_TIMEOUT_MS 10000      // 播报等待超时，超时终止播报
 
-/* J0 无目标摆动搜索：由大到小左右扫，找目标 */
-#define SWING_MAX_STEPS   6
+/* J0 无目标摆动搜索：以参考角为中心、先逆时针后顺时针交替扫，幅度由大到小，正反两向都覆盖 */
+#define SWING_MAX_STEPS   10
 static const float SWING_ANGLES[SWING_MAX_STEPS] = {
-    0.3f, -0.3f, 0.15f, -0.15f, 0.05f, -0.05f
+    -0.6f, 0.6f, -0.45f, 0.45f, -0.3f, 0.3f, -0.15f, 0.15f, -0.08f, 0.08f
 };
 
 /* 按 A/C 区返回观察 pitch 与抓取半径 */
@@ -287,7 +289,7 @@ static void GrabGetType(void)
             j0->write_angle(new_j1);
             printf("[GRAB] no target, swing J0 step=%d → %.3f\r\n",
                    g_swing_step, new_j1);
-            vTaskDelay(pdMS_TO_TICKS(300));
+            vTaskDelay(pdMS_TO_TICKS(400));   // 摆动幅度变大，多留点稳定时间
 
             /* 清掉可能残留的旧 TYPE 响应，重发 TYPE，留在本状态继续等新结果 */
             while (xQueueReceive(obj_type_queue, &g_fruit, 0) == pdTRUE) {}
@@ -459,8 +461,12 @@ static void GrabWait(void)
 {
     if (IsArmFree()) {
         GrabClose();
-        g_grab_count++;   // 夹取成功，计数 +1
-        Voice_PlayNumber(g_grab_count);   // 每抓到一个果子就单独播报当前抓取个数
+        {
+            uint8_t code = FruitNameToCode(g_fruit.name);   // 检测到的水果种类 11..16，未识别为 0
+            if (code >= FRUIT_APPLE && code <= FRUIT_ONION) {
+                g_fruit_count[code - FRUIT_APPLE]++;
+            }
+        }
         vTaskDelay(pdMS_TO_TICKS(400));
         // 抓完直接用抓取目标坐标抬升，不依赖 FK
         printf("[GRAB] grip done, lift from (%.3f,%.3f) to z=%.3f\r\n",
@@ -652,13 +658,18 @@ void GrabResetNotify(void)
     }
 }
 
-/* 抓取果实计数：成功夹取次数，供 C 区结束后播报 */
-uint8_t GrabGetCount(void)
+/* 按水果种类返回抓取计数（fruit_code 取 FRUIT_APPLE..FRUIT_ONION），供 C 区结束后播报 */
+uint8_t GrabGetCount(uint8_t fruit_code)
 {
-    return g_grab_count;
+    if (fruit_code < FRUIT_APPLE || fruit_code > FRUIT_ONION) {
+        return 0;
+    }
+    return g_fruit_count[fruit_code - FRUIT_APPLE];
 }
 
 void GrabResetCount(void)
 {
-    g_grab_count = 0;
+    for (uint8_t i = 0; i < 6; i++) {
+        g_fruit_count[i] = 0;
+    }
 }

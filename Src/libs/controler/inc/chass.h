@@ -3,6 +3,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/* 起始区定位方式：=1 用激光校准；=0 备用方案直接设初始坐标 (0.20,-0.51) */
+#define _USE_CALIBRATE 1
+
 #define PI 3.14159265f
 #define TWO_PI 6.2831853f
 #define EMM42_PULSE_PER_ROUND 65536.0f
@@ -45,7 +48,7 @@ void ChassCalibrateStart(void);
 void ChassCalibrateLeftY(void);
 void ChassCalibrateTailX(void);
 void ChassCalibrateRightY(void);
-void ChassCalibrateStartArea(void);
+bool ChassCalibrateStartArea(void);
 void Robot_OdometryUpdate(Ext_Robot_Pos_t *pos, int32_t pulse_l, int32_t pulse_r,
                              float raw_gyro_z);
 

@@ -35,7 +35,7 @@ int VoicePlayCmd(int argc, char *argv[])
 
     int id = atoi(argv[1]);
 
-    if (!((id >= 1 && id <= 20) || id == 99)) {
+    if (!((id >= 1 && id <= 32) || id == 99)) {
         printf("invalid voice id\r\n");
         return -1;
     }

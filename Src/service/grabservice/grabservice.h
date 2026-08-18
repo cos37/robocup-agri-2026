@@ -18,8 +18,15 @@ bool GrabNotifyWait(uint32_t timeout_ms);
 /* 清掉残留的完成信号，供一次运行开始前复位 */
 void GrabResetNotify(void);
 
-/* 抓取果实计数（成功夹取次数），供 C 区结束后播报 */
-uint8_t GrabGetCount(void);
+/* 按水果种类返回抓取计数（fruit_code 取 FRUIT_APPLE..FRUIT_ONION），供 C 区结束后播报 */
+uint8_t GrabGetCount(uint8_t fruit_code);
 void GrabResetCount(void);
+
+/* ========================= B 区 ========================= */
+void CreateGrabBTask(UBaseType_t priority, UBaseType_t stack_size);
+/* 阻塞等待抓取（观测+播报）完成，返回 true 表示收到完成信号，false 表示超时 */
+bool GrabBNotifyWait(uint32_t timeout_ms);
+/* 清掉残留的完成信号，供一次运行开始前复位 */
+void GrabBResetNotify(void);
 
 #endif
