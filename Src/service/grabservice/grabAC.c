@@ -75,6 +75,7 @@ static uint8_t  g_fruit_type = 0;       // 二维码给出的期望水果种类
 static uint8_t  g_decide_retry  = 0;    // 决策重试计数
 static uint8_t  g_type_retry    = 0;    // K230 类型查询重试计数
 static uint32_t g_voice_wait_enter = 0; // 进入 G_VOICE_WAIT 的时刻(ms)
+static uint8_t  g_grab_count = 0;       // 成功执行夹取的累计次数
 #define GRAB_MAX_RETRY 3
 #define DECIDE_RETRY_MAX 3               // 决策 NO_TARGET 重试上限
 #define TYPE_RETRY_MAX    3               // 首次返回无目标时再查询次数
@@ -434,6 +435,8 @@ static void GrabWait(void)
 {
     if (IsArmFree()) {
         GrabClose();
+        g_grab_count++;
+        Voice_PlayNumber(g_grab_count);
         vTaskDelay(pdMS_TO_TICKS(400));
         // 抓完直接用抓取目标坐标抬升，不依赖 FK
         printf("[GRAB] grip done, lift from (%.3f,%.3f) to z=%.3f\r\n",
@@ -609,4 +612,14 @@ void GrabNotifyWait(uint32_t timeout_ms)
     if (g_grab_done_sem != NULL) {
         xSemaphoreTake(g_grab_done_sem, timeout_ms);
     }
+}
+
+uint8_t GrabGetCount(void)
+{
+    return g_grab_count;
+}
+
+void GrabResetCount(void)
+{
+    g_grab_count = 0;
 }

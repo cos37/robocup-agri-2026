@@ -64,6 +64,18 @@ static const char *const voice_paths[] = {
     [VOICE_CLIP_MATURE] = "/00018",
     [VOICE_CLIP_INMATURE] = "/00019",
     [VOICE_CLIP_BAD] = "/00020",
+    [VOICE_CLIP_NAV_1] = "/00021",
+    [VOICE_CLIP_NAV_2] = "/00022",
+    [VOICE_CLIP_NAV_3] = "/00023",
+    [VOICE_CLIP_NAV_4] = "/00024",
+    [VOICE_CLIP_NAV_5] = "/00025",
+    [VOICE_CLIP_NAV_6] = "/00026",
+    [VOICE_CLIP_NAV_7] = "/00027",
+    [VOICE_CLIP_NAV_8] = "/00028",
+    [VOICE_CLIP_NAV_9] = "/00029",
+    [VOICE_CLIP_NAV_10] = "/00030",
+    [VOICE_CLIP_NAV_11] = "/00031",
+    [VOICE_CLIP_NAV_12] = "/00032",
     [VOICE_CLIP_MUSIC] = "/00099",
 };
 
@@ -167,6 +179,24 @@ bool Voice_PlayFruit(VoiceClip fruit, uint8_t quantity)
 bool Voice_Stop(void)
 {
     return Voice_Enqueue(VOICE_REQUEST_STOP, VOICE_CLIP_NUM_1, 0U);
+}
+
+/* 播报导航点编号 (1~12)，对应语音 00021~00032 */
+bool Voice_PlayNavPoint(uint8_t point)
+{
+    if (point < 1U || point > 12U) {
+        return false;
+    }
+    return Voice_Play((VoiceClip)(VOICE_CLIP_NAV_1 + point - 1U));
+}
+
+/* 播报数字 (1~10)，对应语音 00001~00010 */
+bool Voice_PlayNumber(uint8_t number)
+{
+    if (number < 1U || number > 10U) {
+        return false;
+    }
+    return Voice_Play((VoiceClip)(VOICE_CLIP_NUM_1 + number - 1U));
 }
 
 /* ===================================================================

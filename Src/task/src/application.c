@@ -104,6 +104,8 @@ void CreateApplicationTask(void)
 
 void AppStart(void)
 {
+    GrabResetCount();
+
     /* 进场时先发送队伍信息语音（/00017），再启动比赛状态机。
      * 语音播放由独立任务异步完成；这里短暂让出 CPU，确保播放命令
      * 在高优先级比赛任务开始运行前已经通过 UART5 发给语音模块。 */
@@ -315,6 +317,11 @@ void AppC(void)
             printf(" %u(t=%u)", nav_group[i], fruit_types[i]);
         }
         printf("\r\n");
+
+        /* 按二维码给出的顺序播报导航点编号。 */
+        for (uint8_t i = 0; i < nav_group_len; i++) {
+            Voice_PlayNavPoint(nav_group[i]);
+        }
         appCState = 4;
         break;
 
