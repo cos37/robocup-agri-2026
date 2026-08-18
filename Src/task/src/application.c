@@ -133,8 +133,8 @@ void AppInit(void)
     pC[2] = POSITION(0.95f, -1.95f,  0.0f);
     pC[3] = POSITION(1.45f, -1.95f, 0.0f);
     pC[4] = POSITION(1.95f, -1.95f,  0.0f);
-    pC[5] = POSITION(2.45f, -1.95f,  0.0f);
-    pC[6] = POSITION(2.45f, -2.66f,  -3.14f);
+    pC[5] = POSITION(2.40f, -1.95f,  0.0f);
+    pC[6] = POSITION(2.40f, -2.66f,  -3.14f);
     pC[7] = POSITION(1.95f, -2.66f,  -3.14f);
     pC[8] = POSITION(1.45f, -2.66f,  -3.14f);
     pC[9] = POSITION(0.95f, -2.66f,  -3.14f);
