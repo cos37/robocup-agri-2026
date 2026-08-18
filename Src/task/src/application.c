@@ -372,31 +372,45 @@ void AppC(void)
         /* 完成 C 区后沿现有链表回到右下转角（收集更换区）。 */
         {
             struct NavListItem *collection = NavGetRightLowerTurnPoint();
+            struct NavListItem *current = NavGetCurrent();
+            bool collection_reached = (current == collection);
             NavPathQueueClear();
-            NavPlanPath(NavGetHead(), NavGetCurrent(), collection);
+            if (!collection_reached) {
+                int waypoint_count =
+                    NavPlanPath(NavGetHead(), current, collection);
+                printf("[APP] collection path has %d waypoint(s)\r\n",
+                       waypoint_count);
 
-            NavWaypoint_t wp;
-            while (NavPathQueuePop(&wp)) {
-                Navigation_Req(wp.x, wp.y, wp.yaw);
-                NavigationWaitDone(portMAX_DELAY);
+                if (waypoint_count > 0) {
+                    NavWaypoint_t wp;
+                    while (NavPathQueuePop(&wp)) {
+                        Navigation_Req(wp.x, wp.y, wp.yaw);
+                        NavigationWaitDone(portMAX_DELAY);
+                    }
+                    NavSetCurrent(collection);
+                    collection_reached = true;
+                } else {
+                    printf("[APP] collection path plan failed; no direct fallback\r\n");
+                }
             }
-            NavSetCurrent(collection);
 
-            /* 到点后原地逆时针转 90°并稳定停车。 */
-            if (Navigation_AlignYaw(C_COLLECTION_YAW) == 0) {
-                NavigationWaitDone(portMAX_DELAY);
-            } else {
-                printf("[APP] collection yaw align request failed\r\n");
-            }
+            if (collection_reached) {
+                /* 到点后原地逆时针转 90°并稳定停车。 */
+                if (Navigation_AlignYaw(C_COLLECTION_YAW) == 0) {
+                    NavigationWaitDone(portMAX_DELAY);
+                } else {
+                    printf("[APP] collection yaw align request failed\r\n");
+                }
 
-            /* 不增加额外语音，按种类逐项播报“名称 + 数量”。 */
-            uint8_t harvest_counts[GRAB_HARVEST_KIND_COUNT] = {0};
-            GrabGetHarvestCounts(harvest_counts);
-            if (Voice_AnnounceHarvestSummary(harvest_counts,
-                                             GRAB_HARVEST_KIND_COUNT)) {
-                printf("[APP] harvest summary announced\r\n");
-            } else {
-                printf("[APP] harvest summary announce failed\r\n");
+                /* 00001~00010 已包含“个”，逐项播报“名称 + 数量”。 */
+                uint8_t harvest_counts[GRAB_HARVEST_KIND_COUNT] = {0};
+                GrabGetHarvestCounts(harvest_counts);
+                if (Voice_AnnounceHarvestSummary(harvest_counts,
+                                                 GRAB_HARVEST_KIND_COUNT)) {
+                    printf("[APP] harvest summary announced\r\n");
+                } else {
+                    printf("[APP] harvest summary announce failed\r\n");
+                }
             }
         }
         AppS = APPSTATE_IDLE;
