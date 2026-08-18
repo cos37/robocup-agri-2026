@@ -25,7 +25,7 @@
  */
 
 #define VOICE_QUEUE_LENGTH  12U
-#define VOICE_VOLUME        20U
+#define VOICE_VOLUME        28U
 #define JQ8X00_FLASH        0x02U
 
 typedef enum {
