@@ -223,8 +223,9 @@ VoiceClip Voice_NameToClip(const char *name)
 
 VoiceClip Voice_LabelToStateClip(uint8_t lable)
 {
-    if (lable & OBJ_RIPE)  return VOICE_CLIP_MATURE;
+    /* 坏蔬菜可能同时置 OBJ_RIPE 和 OBJ_GOOFF，必须优先播报“坏果”。 */
     if (lable & OBJ_GOOFF) return VOICE_CLIP_BAD;
+    if (lable & OBJ_RIPE)  return VOICE_CLIP_MATURE;
     if (lable == 0x00)     return VOICE_CLIP_INMATURE;
     return 0;
 }
