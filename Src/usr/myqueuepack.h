@@ -146,6 +146,7 @@ struct GrabReq_t
     float y;
     uint8_t need_decision;   // 1=C区按种类匹配，0=A区直接抓
     uint8_t fruit_type;      // 期望水果种类 (FRUIT_*)，仅 C区 (need_decision=1) 有效
+    uint8_t mature_only;     // 1=只抓成熟(ripe)，跳过坏果；0=成熟+坏果都抓（默认）
 };
 
 /**

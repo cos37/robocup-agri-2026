@@ -10,13 +10,14 @@
 #include "voice.h"
 #include "k230.h"
 #include "nav_smipefy_c.h"
-
+#include "arm_port.h"
 // 类型定义放在最前面
 enum AppState {
     APPSTATE_IDLE = 0,
     APPSTATE_A = 1,
     APPSTATE_B = 2,
     APPSTATE_C = 3,
+    APPSTATE_CAMEBACK = 4,
 };
 
 struct Position {
@@ -206,17 +207,9 @@ void AppA(void)
     switch (A_s)
     {
     case 0:
-        /* 起始区（车头朝 +x、车尾贴死 x=0 墙）：用整体定位，不走按轴距离护栏。
-        * 因为上电里程计在 (0,0) 墙角，y=0 正好落 cy=53 越界，按轴校准会把
-        * 左传感器解出的 y=-0.52 误判成"跳变过大"而拒，导致 y 停在 0。 */
+        /* 起始区：不校准，直接把初始坐标设为 (0.2, -0.51) */
         Voice_Play(VOICE_CLIP_TEAMINFOR);
-        DebugStepWait("A calib start");
-        if (!ChassCalibrateStartArea()) {
-            printf("[APP] 起始区校准失败，拒绝启动\r\n");
-            A_s = 0;
-            AppS = APPSTATE_IDLE;
-            break;
-        }
+        Robot_PosSet(0.20f, -0.51f);
         vTaskDelay(pdMS_TO_TICKS(100));
 
         /* 复位可能残留的完成信号（上次运行超时中止后遗留） */
@@ -267,11 +260,6 @@ void AppA(void)
             AppS = APPSTATE_IDLE;
             return;
         }
-        // //跑完A区校准一次
-        // DebugStepWait("A calib tailX");
-        // ChassCalibrateTailX();
-        // DebugStepWait("A calib leftY");
-        // ChassCalibrateLeftY();
         A_s = 0 ;
         AppS = APPSTATE_C;
         break;
@@ -372,6 +360,7 @@ void AppC(void)
         
     case 0:
         // 跑到二维码观测点
+        //Robot_PosSet(0.20f, -0.51f);
         NavigationResetNotify();
         GrabResetNotify();
         DebugStepWait("C nav QR");
@@ -382,18 +371,18 @@ void AppC(void)
             appCState = 0;
             break;
         }
-        DebugStepWait("C calib rightY");
-
         NavSetCurrent(NavGetQRPoint());   // 到达 QR 点，记为当前节点
         appCState = 1;
         break;
 
     case 1:
         // 机械臂让开相机视野（只做一次）
-        ArmReq(0.25f, 0.0f, 0.25f, 0.0f, STRATEGY_NONE_STRATEGY);
-        while (!IsArmFree()) {
-            vTaskDelay(pdMS_TO_TICKS(30));
-        }
+        //ArmReq(0.13822f, 0.0f, 0.3036f, 0.0f, STRATEGY_NONE_STRATEGY);
+        PortSetJointAngle(0.0f,0.0f,5.0f*PI/18.0f,0.0f);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        // while (!IsArmFree()) {
+        //     vTaskDelay(pdMS_TO_TICKS(30));
+        // }
         // 记录底座关节参考角与起始时间
         base_ref_angle = GetJoint(0)->read_angle();
         qr_start_tick = xTaskGetTickCount();
@@ -415,14 +404,19 @@ void AppC(void)
             appCState = 3;
             break;
         }
-
+#ifndef _DEBUG_APP_C_1_
         // 累计 10s 仍扫不到，放弃这次行为
         if (elapsed_ms >= 10000) {
             AppS = APPSTATE_IDLE;
             appCState = 0;
             break;
         }
+#endif
 
+#ifdef _DEBUG_APP_C_1_
+        //appCState = 3;
+
+#endif
         // 超时累计到 1s 后，每 1s 顺/逆时针转一下底座关节重新找角度
         if (elapsed_ms >= 1000 && (elapsed_ms - last_move_ms) >= 1000) {
             last_move_ms = elapsed_ms;
@@ -515,12 +509,12 @@ void AppC(void)
             DebugStepWait("C grab");
             float grab_y;
             if (fruit_id <= 4) {
-                grab_y = 0.32f;                     // 往左
+                grab_y = 0.26f;                     // 往左
             } else if (fruit_id >= 9) {
-                grab_y = -0.32f;                    // 往右
+                grab_y = -0.26f;                    // 往右
             } else {
                 // 中间：w 在 rightGruop(y=-2.61)→往左(+)，在 LeftGruop(y=-1.90)→往右(-)
-                grab_y = (w->y < -2.0f) ? 0.32f : -0.32f;
+                grab_y = (w->y < -2.0f) ? 0.26f : -0.26f;
             }
             struct GrabReq_t req = {0.0f, grab_y, 1, fruit_types[k]};
             xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
@@ -537,7 +531,7 @@ void AppC(void)
         {
             struct NavListItem* up = NavGetUpPoint1();
             DebugStepWait("C nav up");
-            Navigation_Req(up->x, up->y, -PI / 2.0f);
+            Navigation_Req(up->x + 0.05f, up->y, -PI / 2.0f);
             if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
                 printf("[APP] C up nav timeout\r\n");
             }
@@ -569,3 +563,5 @@ void AppC(void)
         break;
     }
 }
+
+

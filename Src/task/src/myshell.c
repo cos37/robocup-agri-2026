@@ -950,3 +950,48 @@ SHELL_EXPORT_CMD(
     SetGrabAimDecision,
     "send C区 decision grab: grab_c <x> <y> <type 11-16> (need_decision=1)"
 );
+
+int GrabTestCmd(int argc, char *argv[])
+{
+    if (argc < 4) {
+        printf("Usage: grab_t <x> <y> <type> [mature 0/1]\r\n");
+        printf("  type: 11-16 或 apple/pear/nangua/lajiao/tomato/onion\r\n");
+        printf("  mature: 1=只抓成熟(ripe), 0=成熟+坏果都抓(默认)\r\n");
+        return -1;
+    }
+
+    float x = atof(argv[1]);
+    float y = atof(argv[2]);
+
+    /* 种类：支持数字(11-16)或字符串(与 voice 水果名一致) */
+    uint8_t type;
+    if (argv[3][0] >= '0' && argv[3][0] <= '9') {
+        type = (uint8_t)atoi(argv[3]);
+    } else {
+        type = FruitNameToCode(argv[3]);
+    }
+
+    if (type < FRUIT_APPLE || type > FRUIT_ONION) {
+        printf("invalid type: %s (expect 11-16 or apple/pear/nangua/lajiao/tomato/onion)\r\n",
+               argv[3]);
+        return -1;
+    }
+
+    uint8_t mature = (argc >= 5) ? (uint8_t)atoi(argv[4]) : 0;
+
+    struct GrabReq_t req = {x, y, 1, type, mature};   /* need_decision=1：走 C区种类匹配 */
+    if (xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1)) != pdTRUE) {
+        printf("grab ac queue full\r\n");
+        return -1;
+    }
+
+    printf("grab_t: (%.2f, %.2f) type=%u mature=%u\r\n", x, y, type, mature);
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    grab_t,
+    GrabTestCmd,
+    "test grab with type string & mature flag: grab_t <x> <y> <type> [mature 0/1]"
+);
