@@ -329,7 +329,7 @@ static void Navigation_TALIGN_Func(void)
 
 /*------------------ 直线巡航状态 (MOVING) ------------------*/
 
-#define MOVE_LINEAR_SPEED    0.3f    // 巡航线速度 (m/s)
+#define MOVE_LINEAR_SPEED    0.25f    // 巡航线速度 (m/s)
 #define MOVE_ANGULAR_KP      1.5f    // 航向比例系数
 #define MOVE_ANGULAR_KD      0.1f    // 航向微分系数
 #define MOVE_ARRIVE_DIST     0.03f   // 到达判定距离 (m)
@@ -566,7 +566,7 @@ static void Navigation_Reverse_TARGET_ALIGN_Func(void)
 
 /*------------------ 倒车巡航状态 (REVERSE_MOVING) ------------------*/
 
-#define REV_LINEAR_SPEED    0.25f    // 倒车线速度 (m/s)，比正向慢
+#define REV_LINEAR_SPEED    0.2f    // 倒车线速度 (m/s)，比正向慢
 #define REV_ANGULAR_KP      1.5f     // 航向比例系数
 #define REV_ANGULAR_KD      0.1f     // 航向微分系数
 #define REV_ARRIVE_DIST     0.02f    // 到达判定距离 (m)

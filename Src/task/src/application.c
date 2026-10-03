@@ -162,7 +162,7 @@ void AppInit(void)
     pC[8] = POSITION(1.45f, -2.61f,  -3.14f);
     pC[9] = POSITION(0.95f, -2.61f,  -3.14f);
     pC[10] = POSITION(0.45f, -2.61f, -3.14f);
-    pC[11] = POSITION(0.3f, -3.1f, -PI);
+    pC[11] = POSITION(0.3f, -3.15f, -PI);
 
     NavSimpefyInit();   // 初始化 C 区导航链表（环形链表 + 当前节点）
 #if _DEBUG_STEP_
@@ -531,7 +531,7 @@ void AppC(void)
         {
             struct NavListItem* up = NavGetUpPoint1();
             DebugStepWait("C nav up");
-            Navigation_Req(up->x + 0.05f, up->y, -PI / 2.0f);
+            Navigation_Req(up->x + 0.08f, up->y, -PI / 2.0f);
             if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
                 printf("[APP] C up nav timeout\r\n");
             }

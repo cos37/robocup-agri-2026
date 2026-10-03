@@ -190,11 +190,12 @@ int ArmIK(float x, float y, float z, float pitch,
     // 将 base 坐标系下的 z 转换到肩关节坐标系
     float z_sh = z - SHOULDER_Z;
 
-    if(sqrt(x*x+y*y+z_sh*z_sh)>0.52f)
+    if(sqrt(x*x+y*y+z_sh*z_sh)>0.6f)
     {
         return -1;
     }
     // 1. 基座关节（直接求解）
+
     *j1 = atan2f(y, x);
 
     // 2. 水平距离

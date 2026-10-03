@@ -10,10 +10,10 @@
 #include "voice.h"
 
 /* ===== 常量配置 ===== */
-#define DETECT_Z       0.10f    // 观察高度 (base 系)
-#define TEMP_Z         0.20f    // 临时高度 (base 系)
+#define DETECT_Z       0.13f    // 观察高度 (base 系)
+#define TEMP_Z         0.25f    // 临时高度 (base 系)
 #define GRAB_Z        0.05f    // 抓取高度
-#define RELEASE_Z      0.18f    // 释放高度
+#define RELEASE_Z      0.20f    // 释放高度
 #define DETECT_PITCH     1.0472f  // A区观察姿态 (60°)
 #define DETECT_PITCH_C   1.3090f  // C区观察姿态 (75°)
 #define GRAB_RADIUS_A    0.42f    // A区抓取半径 (m)
@@ -21,7 +21,7 @@
 #define GRAB_C_DETECT_HIGH 0.15f   
 #define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
-#define SAFE_Z         0.18f    // 安全高度
+#define SAFE_Z         0.22f    // 安全高度
 #define PIXEL_THRESH   100      // X方向像素对准阈值
 
 /* ===== 状态机 ===== */

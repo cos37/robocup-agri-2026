@@ -166,6 +166,29 @@ int Emm42_Motor_ControlSpeed(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed_r
 }
 
 /**
+ * @brief 同步型控制底盘速度模式，适用于多电机同时控制的场景
+ * 
+ * @param motor 
+ * @param dir 
+ * @param speed_rpm 
+ * @param acc 
+ * @return int 
+ */
+int Emm42_Motor_ControlSpeedSy(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed_rpm, uint8_t acc)
+{
+    uint8_t tx_buf[7];
+
+    tx_buf[0] = 0xF6;
+    tx_buf[1] = dir;
+    tx_buf[2] = (uint8_t)((speed_rpm >> 8) & 0xFF); // 速度高字节
+    tx_buf[3] = (uint8_t)(speed_rpm & 0xFF);        // 速度低字节
+    tx_buf[4] = acc;                                // 加速度
+    tx_buf[5] = 0x01;                               // 同步生效
+    tx_buf[6] = 0x6B;
+
+    return Emm42_CAN_Send(motor->hcan, motor->id, tx_buf, 7);
+}
+/**
  * @brief  机械臂专用：位置/角度控制模式
  */
 int Emm42_Motor_ControlPosition(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed_rpm, uint8_t acc, uint32_t pulses, uint8_t pos_mode)
