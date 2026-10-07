@@ -69,6 +69,12 @@ int32_t Chass_RightSpeed(void)
     return motor_right1.real_speed;
 }
 
+/* 左右驱动轮是否都已收到本轮最新的位置回传（保证里程计读数同一时刻） */
+uint8_t Chass_PosFresh(void)
+{
+    return motor_left1.pos_fresh && motor_right1.pos_fresh;
+}
+
 int8_t sign_to_binary(int32_t x) {
     return x > 0 ? 0 : 1;
 }

@@ -22,7 +22,7 @@ typedef struct {
     int32_t last_pulse_right;
     uint32_t last_tick;
     
-    float last_gyro_z; // 陀螺仪 Z 轴零偏
+    float last_gyro_z; // 初始朝向偏移（绝对角度，用来把航向归零到初始方向）
     uint8_t is_initialized;
 
 } Ext_Robot_Pos_t;
@@ -56,6 +56,7 @@ int32_t Chass_LeftPulse(void);
 int32_t Chass_RightPulse(void);
 int32_t Chass_LeftSpeed(void);
 int32_t Chass_RightSpeed(void);
+uint8_t Chass_PosFresh(void);
 void Chass_SetSpeed(float liner,float angler);
 void Chass_SetSpeedSync(int32_t left_rpm, int32_t right_rpm, uint8_t acc);
 void Chass_SyncTrigger(void);

@@ -18,6 +18,7 @@ typedef struct {
     int32_t  real_position;  // 实时位置/里程计脉冲数（Emm42 每圈固定 65536 脉冲）
     int32_t real_speed;     // 实时转速 (RPM)
     uint8_t  is_enabled;     // 使能状态：1使能，0释放
+    volatile uint8_t pos_fresh; // 位置回传新鲜度：查询前清零，收到位置回传后置 1
 } Emm42_Motor_t;
 
 

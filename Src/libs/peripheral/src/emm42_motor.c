@@ -93,6 +93,7 @@ static void Emm42_Motor_Rx_Callback(uint8_t *pData, uint16_t len, void *pArg)
         
         // 直接更新当前电机的状态，完成了回传！
         motor->real_position = (sign == 0x01) ? -(int32_t)pulse_abs : (int32_t)pulse_abs;
+        motor->pos_fresh = 1; // 标记：本电机已收到最新位置回传
     }
     else if (pData[0] == 0xF3) // 假设这是驱动器回传的使能状态确认
     {
@@ -264,7 +265,9 @@ int Emm42_Motor_QueryPosition(Emm42_Motor_t *motor)
     uint8_t tx_buf[2];
     tx_buf[0] = 0x36;
     tx_buf[1] = 0x6B;
-    
+
+    motor->pos_fresh = 0; // 查询前清零，等待新的位置回传置位
+
     return Emm42_CAN_Send(motor->hcan, motor->id, tx_buf, 2);
 }
 

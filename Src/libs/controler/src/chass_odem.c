@@ -90,8 +90,8 @@ void Robot_OdometryUpdate(Ext_Robot_Pos_t *pos, int32_t pulse_l, int32_t pulse_r
             pos->last_tick = current_tick;
             pos->last_pulse_left = pulse_l;
             pos->last_pulse_right = pulse_r;
-            pos->yaw =pos->last_gyro_z+raw_gyro_z;
-            // pos->last_gyro_z
+            /* 绝对航向减去初始朝向偏移，得到相对初始方向的航向（初始为 0） */
+            pos->yaw = raw_gyro_z - pos->last_gyro_z;
         }
     }
 

@@ -39,6 +39,16 @@ void Sensor_CollectTask(void* parameters)
     {
         Chass_SensorQuery();
         ARMMotorAngleReq();
+
+        /* 等左右驱动轮都收到最新位置回传，避免只到一侧导致里程计解算偏斜 */
+        uint32_t wait_start = UsGetTick();
+        while (!Chass_PosFresh()) {
+            if (UsGetTick() - wait_start > 5000) { // 超时 5ms 兜底
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(1));
+        }
+
         float yaw = -get_yaw_float()/180*PI;
         Robot_OdometryUpdate(&g_robot_pos,Chass_LeftPulse(),-Chass_RightPulse(),yaw);
         vTaskDelay(pdMS_TO_TICKS(10));
