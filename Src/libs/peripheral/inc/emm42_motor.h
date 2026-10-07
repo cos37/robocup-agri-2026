@@ -32,6 +32,12 @@ int Emm42_Motor_SetEnable(Emm42_Motor_t *motor, uint8_t enable);
 // 3. 底盘专用的【速度控制】接口
 int Emm42_Motor_ControlSpeed(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed_rpm, uint8_t acc);
 
+// 3-1. 底盘专用的【同步速度控制】接口（多电机同步生效）
+int Emm42_Motor_ControlSpeedSy(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed_rpm, uint8_t acc);
+
+// 3-2. 底盘专用的【同步触发执行】接口（立即执行上一次的同步速度指令）
+void Emm42_Motor_SyEnable(Emm42_Motor_t *motor);
+
 // 4. 机械臂专用的【位置控制】接口
 int Emm42_Motor_ControlPosition(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed_rpm, uint8_t acc, uint32_t pulses, uint8_t pos_mode);
 

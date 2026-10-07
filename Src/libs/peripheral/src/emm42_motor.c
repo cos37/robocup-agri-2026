@@ -189,6 +189,22 @@ int Emm42_Motor_ControlSpeedSy(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed
     return Emm42_CAN_Send(motor->hcan, motor->id, tx_buf, 7);
 }
 /**
+ * @brief 同步触发所有电机立即执行上一次的同步速度指令
+ * 
+ * @param motor 
+ */
+void Emm42_Motor_SyEnable(Emm42_Motor_t *motor)
+{
+    uint8_t tx_buf[3];
+
+    tx_buf[0] = 0xFF;
+    tx_buf[1] = 0x66;
+    tx_buf[2] = 0x6B; 
+
+    Emm42_CAN_Send(motor->hcan, 0x00, tx_buf, 3);
+}
+
+/**
  * @brief  机械臂专用：位置/角度控制模式
  */
 int Emm42_Motor_ControlPosition(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed_rpm, uint8_t acc, uint32_t pulses, uint8_t pos_mode)

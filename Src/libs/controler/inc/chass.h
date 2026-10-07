@@ -9,8 +9,8 @@
 #define PI 3.14159265f
 #define TWO_PI 6.2831853f
 #define EMM42_PULSE_PER_ROUND 65536.0f
-#define Wheel_R 0.0415f
-#define Wheel_L 0.195
+#define Wheel_R 0.048f
+#define Wheel_L 0.185
 typedef struct {
     // 融合后的全局坐标
     float x;     // 米
@@ -57,6 +57,8 @@ int32_t Chass_RightPulse(void);
 int32_t Chass_LeftSpeed(void);
 int32_t Chass_RightSpeed(void);
 void Chass_SetSpeed(float liner,float angler);
+void Chass_SetSpeedSync(int32_t left_rpm, int32_t right_rpm, uint8_t acc);
+void Chass_SyncTrigger(void);
 uint8_t Navigation_Req(float aimX,float aimY,float yaw);
 bool NavigationISFree(void);
 /* 阻塞等待导航完成，返回 true 表示到达，false 表示超时 */

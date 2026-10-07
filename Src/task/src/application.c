@@ -36,10 +36,10 @@ struct Position {
 
 /* C区调试：=1 时扫到二维码后不加载二维码数据，改用写死的点位/种类（跳过视觉，方便调导航+抓取）。
  * 点位 {4,3,1,10,8,9,2,11}，种类 {辣椒,西红柿,南瓜,洋葱,辣椒,南瓜,洋葱,西红柿}。 */
-#define _DEBUG_APP_C_1_ 0
+#define _DEBUG_APP_C_1_ 1
 
 /* 只跑点+校准、不抓取：=1 时 A/C 区只导航到点位并做校准，跳过抓取（调轨迹用） */
-#define APP_RUN_POINT_NO_GRAB 0
+#define APP_RUN_POINT_NO_GRAB 1
 
 /* 单步调试：=1 时把导航/校准/抓取拆成一个个 step，shell 发 'step' 才推进下一步 */
 #define _DEBUG_STEP_ 0
@@ -373,6 +373,9 @@ void AppC(void)
         }
         NavSetCurrent(NavGetQRPoint());   // 到达 QR 点，记为当前节点
         appCState = 1;
+#ifdef _DEBUG_APP_C_1_
+        appCState = 3;   // 调试：直接跳过扫码，改用写死的点位/种类
+#endif
         break;
 
     case 1:

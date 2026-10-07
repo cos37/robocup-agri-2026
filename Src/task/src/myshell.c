@@ -1,5 +1,7 @@
 #include "shell.h"
 #include "chass.h"
+#include "can.h"
+#include "emm42_motor.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include "FreeRTOS.h"
@@ -994,4 +996,143 @@ SHELL_EXPORT_CMD(
     grab_t,
     GrabTestCmd,
     "test grab with type string & mature flag: grab_t <x> <y> <type> [mature 0/1]"
+);
+
+int MotSyncCmd(int argc, char *argv[])
+{
+    /* 无参数：打印用法 */
+    if (argc < 2) {
+        printf("usage:\r\n");
+        printf("  motsync set <left_rpm> <right_rpm> [acc]   stage sync speed\r\n");
+        printf("  motsync trigger                            fire sync trigger\r\n");
+        printf("  motsync <left_rpm> <right_rpm> [acc]       stage + trigger\r\n");
+        return -1;
+    }
+
+    /* 触发：立即执行上一次暂存的速度 */
+    if (strcmp(argv[1], "trigger") == 0) {
+        Chass_SyncTrigger();
+        printf("motsync: trigger\r\n");
+        return 0;
+    }
+
+    /* 仅设定（暂存，不触发） */
+    if (strcmp(argv[1], "set") == 0) {
+        if (argc < 4) {
+            printf("motsync set <left_rpm> <right_rpm> [acc]\r\n");
+            return -1;
+        }
+        int32_t left  = (int32_t)atoi(argv[2]);
+        int32_t right = (int32_t)atoi(argv[3]);
+        uint8_t acc   = (argc >= 5) ? (uint8_t)atoi(argv[4]) : 200;
+        Chass_SetSpeedSync(left, right, acc);
+        printf("motsync: staged left=%d right=%d acc=%u\r\n", (int)left, (int)right, (unsigned)acc);
+        return 0;
+    }
+
+    /* 默认：设定并立即触发 */
+    if (argc < 3) {
+        printf("motsync <left_rpm> <right_rpm> [acc]\r\n");
+        return -1;
+    }
+    int32_t left  = (int32_t)atoi(argv[1]);
+    int32_t right = (int32_t)atoi(argv[2]);
+    uint8_t acc   = (argc >= 4) ? (uint8_t)atoi(argv[3]) : 200;
+    Chass_SetSpeedSync(left, right, acc);
+    Chass_SyncTrigger();
+    printf("motsync: left=%d right=%d acc=%u triggered\r\n", (int)left, (int)right, (unsigned)acc);
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    motsync,
+    MotSyncCmd,
+    "sync motor test: motsync set <L_rpm> <R_rpm> [acc] | trigger | <L_rpm> <R_rpm> [acc]"
+);
+
+int MotorCmd(int argc, char *argv[])
+{
+    /* 用法：motor <hcan> <id> <speed_rpm> [acc] */
+    if (argc < 4) {
+        printf("usage: motor <hcan 1/2> <id> <speed_rpm> [acc]\r\n");
+        return -1;
+    }
+
+    CAN_HandleTypeDef *hcan = NULL;
+    int hcan_no = atoi(argv[1]);
+    if (hcan_no == 1) {
+        hcan = &hcan1;
+    } else if (hcan_no == 2) {
+        hcan = &hcan2;
+    } else {
+        printf("motor: invalid hcan=%d (only 1/2)\r\n", hcan_no);
+        return -1;
+    }
+
+    uint8_t id  = (uint8_t)atoi(argv[2]);
+    int32_t rpm = (int32_t)atoi(argv[3]);
+    uint8_t acc = (argc >= 5) ? (uint8_t)atoi(argv[4]) : 200;
+
+    /* 正值顺时针，负值逆时针；速度取绝对值 */
+    uint8_t  dir = (rpm > 0) ? MOTOR_DIR_CW : MOTOR_DIR_CCW;
+    uint16_t abs = (rpm >= 0) ? (uint16_t)rpm : (uint16_t)(-rpm);
+
+    /* 临时对象只用到 hcan/id，直接驱动单个电机 */
+    Emm42_Motor_t motor;
+    motor.hcan = hcan;
+    motor.id   = id;
+
+    if (Emm42_Motor_ControlSpeed(&motor, dir, abs, acc) != 0) {
+        printf("motor: send fail\r\n");
+        return -1;
+    }
+
+    printf("motor: hcan=%d id=%u rpm=%d dir=%s acc=%u\r\n",
+           hcan_no, id, (int)rpm, (dir == MOTOR_DIR_CW) ? "CW" : "CCW", (unsigned)acc);
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    motor,
+    MotorCmd,
+    "single motor speed: motor <hcan 1/2> <id> <speed_rpm> [acc]"
+);
+
+int MotorSynCmd(int argc, char *argv[])
+{
+    /* 用法：motorsyn <id> <speed_rpm> [acc]，固定 hcan1，同步生效（暂存等待触发） */
+    if (argc < 3) {
+        printf("usage: motorsyn <id> <speed_rpm> [acc]\r\n");
+        return -1;
+    }
+
+    uint8_t id  = (uint8_t)atoi(argv[1]);
+    int32_t rpm = (int32_t)atoi(argv[2]);
+    uint8_t acc = (argc >= 4) ? (uint8_t)atoi(argv[3]) : 200;
+
+    uint8_t  dir = (rpm > 0) ? MOTOR_DIR_CW : MOTOR_DIR_CCW;
+    uint16_t abs = (rpm >= 0) ? (uint16_t)rpm : (uint16_t)(-rpm);
+
+    /* 固定 hcan1，同步生效：只暂存，等 motsync trigger 统一触发 */
+    Emm42_Motor_t motor;
+    motor.hcan = &hcan1;
+    motor.id   = id;
+
+    if (Emm42_Motor_ControlSpeedSy(&motor, dir, abs, acc) != 0) {
+        printf("motorsyn: send fail\r\n");
+        return -1;
+    }
+
+    printf("motorsyn: id=%u rpm=%d dir=%s acc=%u staged (wait trigger)\r\n",
+           id, (int)rpm, (dir == MOTOR_DIR_CW) ? "CW" : "CCW", (unsigned)acc);
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    motorsyn,
+    MotorSynCmd,
+    "sync single motor: motorsyn <id> <speed_rpm> [acc] on hcan1, wait trigger"
 );

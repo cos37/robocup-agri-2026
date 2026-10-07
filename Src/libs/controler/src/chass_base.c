@@ -81,6 +81,31 @@ uint16_t absolute_value(int32_t x) {
  * @brief left_right是选择目标左右速度的,!0设置左,0设置右
  */
 
+/**
+ * @brief 底盘同步速度设定：暂存左右轮目标转速，不立即执行，等待 Chass_SyncTrigger 统一触发
+ * @param left_rpm  左轮目标转速（RPM，带符号，正值前进）
+ * @param right_rpm 右轮目标转速（RPM，带符号，正值前进）
+ * @param acc       加速度
+ */
+void Chass_SetSpeedSync(int32_t left_rpm, int32_t right_rpm, uint8_t acc)
+{
+    uint8_t left_sign  = sign_to_binary(-left_rpm);
+    uint8_t right_sign = sign_to_binary(-right_rpm);
+
+    Emm42_Motor_ControlSpeedSy(&motor_left1,  left_sign,  absolute_value(left_rpm),  acc);
+    Emm42_Motor_ControlSpeedSy(&motor_left2,  left_sign,  absolute_value(left_rpm),  acc);
+    Emm42_Motor_ControlSpeedSy(&motor_right1, right_sign, absolute_value(right_rpm), acc);
+    Emm42_Motor_ControlSpeedSy(&motor_right2, right_sign, absolute_value(right_rpm), acc);
+}
+
+/**
+ * @brief 底盘同步触发：让所有底盘电机立即执行上一次 Chass_SetSpeedSync 暂存的速度
+ */
+void Chass_SyncTrigger(void)
+{
+    Emm42_Motor_SyEnable(&motor_left1);
+}
+
 void Chass_SetSpeed(float liner,float angler)
 {
     float left = liner -(angler*Wheel_L);
@@ -89,14 +114,8 @@ void Chass_SetSpeed(float liner,float angler)
     int32_t left_rpm = (int32_t)((left/(2*PI*Wheel_R))*60);
     int32_t right_rpm = (int32_t)((right/(2*PI*Wheel_R))*60);
 
-    uint8_t left_sign = sign_to_binary(-left_rpm);
-    uint8_t right_sign = sign_to_binary(-right_rpm);
-
-    Emm42_Motor_ControlSpeed(&motor_left1,left_sign,absolute_value(left_rpm),200);
-    Emm42_Motor_ControlSpeed(&motor_left2,left_sign,absolute_value(left_rpm),200);
-    Emm42_Motor_ControlSpeed(&motor_right1,right_sign,absolute_value(right_rpm),200);
-    Emm42_Motor_ControlSpeed(&motor_right2,right_sign,absolute_value(right_rpm),200);
-
+    Chass_SetSpeedSync(left_rpm, right_rpm, 200);
+    Chass_SyncTrigger();
 }
 
 
