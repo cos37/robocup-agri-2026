@@ -10,15 +10,16 @@
 #include "voice.h"
 
 /* ===== 常量配置 ===== */
-#define DETECT_Z       0.13f    // 观察高度 (base 系)
+#define DETECT_Z       0.10f    // 二号车 A 区观察高度 (m)
 #define TEMP_Z         0.25f    // 临时高度 (base 系)
-#define GRAB_Z        0.05f    // 抓取高度
-#define RELEASE_Z      0.20f    // 释放高度
-#define DETECT_PITCH     1.0472f  // A区观察姿态 (60°)
-#define DETECT_PITCH_C   1.3090f  // C区观察姿态 (75°)
-#define GRAB_RADIUS_A    0.42f    // A区抓取半径 (m)
+#define GRAB_Z        0.0f     // 二号车实测抓取高度 (m)
+#define RELEASE_Z      0.22f    // 二号车放置高度 (m)
+#define RELEASE_PITCH  1.0472f  // 放置姿态独立于观察姿态 (60°)
+#define DETECT_PITCH     1.2f     // 二号车 A 区观察姿态
+#define DETECT_PITCH_C   1.1f     // 二号车 C 区观察姿态
+#define GRAB_RADIUS_A    0.41f    // A区抓取半径 (m)
 #define GRAB_RADIUS_C    0.37f    // C区抓取半径 (m)
-#define GRAB_C_DETECT_HIGH 0.15f   
+#define GRAB_C_DETECT_HIGH 0.05f
 #define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
 #define SAFE_Z         0.22f    // 安全高度
@@ -537,7 +538,7 @@ static void GrabReleaseMove(void)
     // 坏果走移除流程（旋转 J0），好果直接释放
     enum GrabState_e next = g_is_bad ? G_BAD_RELEASE_ROTATE : G_RELEASE_WAIT;
     ArmReqThen(next,
-               0.2f, 0.0f, 0.2f, DETECT_PITCH,
+               0.12f, 0.0f, RELEASE_Z, RELEASE_PITCH,
                STRATEGY_NONE_STRATEGY);
 }
 
