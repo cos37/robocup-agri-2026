@@ -8,6 +8,52 @@
 #include "queue.h"
 #include "semphr.h"
 #include "myqueuepack.h"
+
+/*============================ 宏定义 ============================*/
+
+/* 单次导航兜底超时：超过此时长仍没回到 IDLE，强制回 IDLE 并停轮，防止状态机自锁。
+ * 需大于 application.c 的 NAV_TIMEOUT_MS(20s)，让 AppC 先超时中止，这里只做恢复兜底。 */
+#define NAV_MOVE_TIMEOUT_MS  25000
+
+/* 导航心跳间隔：导航耗时超过 3s 后周期性打印诊断信息 */
+#define NAV_HEARTBEAT_MS     3000
+
+/* ---- 倒车判定阈值：目标方向与车头夹角 > 120°（即车尾 ±60° 锥内）---- */
+#define REVERSE_ANGLE_THRESH  (2.0943951f)  /* 120° = 2*PI/3 */
+
+/* ---- 目标对准状态 (TARGET_ALIGN) ---- */
+#define ALIGN_KP         2.8f     // 比例系数
+#define ALIGN_KD         0.3f     // 微分系数
+#define ALIGN_FF_BASE    0.6f     // 前馈基础值
+#define ALIGN_FF_THRESH  0.15f    // 前馈启用误差阈值
+#define MAX_ANGULAR      0.5f     // 最大角速度 (rad/s)
+#define ALIGN_ERR_THRESH 0.02f    // 对准完成误差阈值 (rad)
+
+/* ---- 直线巡航状态 (MOVING) ---- */
+#define MOVE_LINEAR_SPEED    0.25f    // 巡航线速度 (m/s)
+#define MOVE_ANGULAR_KP      1.5f    // 航向比例系数
+#define MOVE_ANGULAR_KD      0.1f    // 航向微分系数
+#define MOVE_ARRIVE_DIST     0.03f   // 到达判定距离 (m)
+#define MOVE_MIN_LINEAR      0.02f   // 最小线速度 (减速时)
+#define MOVE_MAX_ANGULAR     0.5f    // 最大角速度 (rad/s)
+
+/* ---- 到达微调状态 (ARRIVED) ---- */
+#define ARRIVED_ANGULAR_KP      2.8f    // 航向比例系数（与 ALIGN 对齐，避免小误差时输出过小）
+#define ARRIVED_ANGULAR_KD      0.1f    // 航向微分系数
+#define ARRIVED_MAX_ANGULAR     0.5f    // 微调最大角速度 (rad/s)
+/* 对准完成阈值：原 0.01rad(0.57°)太紧。误差降到 0.6° 左右时 PD 输出只剩约 0.9RPM，
+ * 落在电机低速死区里停住，永远到不了目标 → 卡死直到 20s 超时中止。
+ * 放宽到与 ALIGN 一致的 0.03rad(1.7°)，在进入死区前就判到达。 */
+#define ARRIVED_ERR_THRESH      0.02f   // 对准完成阈值 (rad)
+
+/* ---- 倒车巡航状态 (REVERSE_MOVING) ---- */
+#define REV_LINEAR_SPEED    0.2f    // 倒车线速度 (m/s)，比正向慢
+#define REV_ANGULAR_KP      1.5f     // 航向比例系数
+#define REV_ANGULAR_KD      0.1f     // 航向微分系数
+#define REV_ARRIVE_DIST     0.02f    // 到达判定距离 (m)
+#define REV_MIN_LINEAR      0.02f    // 最小线速度
+#define REV_MAX_ANGULAR     0.5f     // 最大角速度 (rad/s)
+
 /*============================ 类型定义 ============================*/
 
 typedef enum {
@@ -55,13 +101,6 @@ void ChassNavigationInit(void)
     nav_done_sem = xSemaphoreCreateBinary();
 }
 
-
-/* 单次导航兜底超时：超过此时长仍没回到 IDLE，强制回 IDLE 并停轮，防止状态机自锁。
- * 需大于 application.c 的 NAV_TIMEOUT_MS(20s)，让 AppC 先超时中止，这里只做恢复兜底。 */
-#define NAV_MOVE_TIMEOUT_MS  25000
-
-/* 导航心跳间隔：导航耗时超过 3s 后周期性打印诊断信息 */
-#define NAV_HEARTBEAT_MS     3000
 
 /**
  * @brief 导航主控函数，由外部周期调用
@@ -197,9 +236,6 @@ void NavigationResetNotify(void)
 
 /*============================ 状态机函数 ============================*/
 
-/* ---- 倒车判定阈值：目标方向与车头夹角 > 120°（即车尾 ±60° 锥内）---- */
-#define REVERSE_ANGLE_THRESH  (2.0943951f)  /* 120° = 2*PI/3 */
-
 /**
  * @brief 空闲状态处理函数（等队列数据，判断正/倒车）
  */
@@ -242,13 +278,6 @@ static void Navigation_IDLE_Func(void)
 }
 
 /*------------------ 目标对准状态 (TARGET_ALIGN) ------------------*/
-
-#define ALIGN_KP         2.8f     // 比例系数
-#define ALIGN_KD         0.3f     // 微分系数
-#define ALIGN_FF_BASE    0.6f     // 前馈基础值
-#define ALIGN_FF_THRESH  0.15f    // 前馈启用误差阈值
-#define MAX_ANGULAR      1.2f     // 最大角速度 (rad/s)
-#define ALIGN_ERR_THRESH 0.02f    // 对准完成误差阈值 (rad)
 
 static void Navigation_TALIGN_Func(void)
 {
@@ -329,13 +358,6 @@ static void Navigation_TALIGN_Func(void)
 
 /*------------------ 直线巡航状态 (MOVING) ------------------*/
 
-#define MOVE_LINEAR_SPEED    0.25f    // 巡航线速度 (m/s)
-#define MOVE_ANGULAR_KP      1.5f    // 航向比例系数
-#define MOVE_ANGULAR_KD      0.1f    // 航向微分系数
-#define MOVE_ARRIVE_DIST     0.03f   // 到达判定距离 (m)
-#define MOVE_MIN_LINEAR      0.02f   // 最小线速度 (减速时)
-#define MOVE_MAX_ANGULAR     0.8f    // 最大角速度 (rad/s)
-
 static void Navigation_MOVING_Func(void)
 {
     static uint32_t last_time = 0;
@@ -412,14 +434,6 @@ static void Navigation_MOVING_Func(void)
 }
 
 /*------------------ 到达微调状态 (ARRIVED) ------------------*/
-
-#define ARRIVED_ANGULAR_KP      2.8f    // 航向比例系数（与 ALIGN 对齐，避免小误差时输出过小）
-#define ARRIVED_ANGULAR_KD      0.1f    // 航向微分系数
-#define ARRIVED_MAX_ANGULAR     0.6f    // 微调最大角速度 (rad/s)
-/* 对准完成阈值：原 0.01rad(0.57°)太紧。误差降到 0.6° 左右时 PD 输出只剩约 0.9RPM，
- * 落在电机低速死区里停住，永远到不了目标 → 卡死直到 20s 超时中止。
- * 放宽到与 ALIGN 一致的 0.03rad(1.7°)，在进入死区前就判到达。 */
-#define ARRIVED_ERR_THRESH      0.02f   // 对准完成阈值 (rad)
 
 /**
  * @brief 到达后的航向微调，完成后自动切回 IDLE
@@ -565,13 +579,6 @@ static void Navigation_Reverse_TARGET_ALIGN_Func(void)
 }
 
 /*------------------ 倒车巡航状态 (REVERSE_MOVING) ------------------*/
-
-#define REV_LINEAR_SPEED    0.2f    // 倒车线速度 (m/s)，比正向慢
-#define REV_ANGULAR_KP      1.5f     // 航向比例系数
-#define REV_ANGULAR_KD      0.1f     // 航向微分系数
-#define REV_ARRIVE_DIST     0.02f    // 到达判定距离 (m)
-#define REV_MIN_LINEAR      0.02f    // 最小线速度
-#define REV_MAX_ANGULAR     0.8f     // 最大角速度 (rad/s)
 
 /**
  * @brief 倒车巡航：以负速度行驶，航向修正基于车尾方向
