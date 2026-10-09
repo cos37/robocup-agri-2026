@@ -1,7 +1,15 @@
+/**
+ * @file   oledhardware.c
+ * @brief  SSD1309 OLED 硬件平台层 —— 对接 LibDriver driver_ssd1309
+ *
+ * 本文件只负责把 SPI1 + 引脚(CS/DC/RST) 提供给 driver_ssd1309 使用，
+ * 寄存器操作与绘图逻辑都在 driver_ssd1309.c 里。
+ */
+
 #include "oledhardware.h"
 #include "stm32f4xx_hal.h"
 
-/* ============ 引脚定义（沿用 ST7735S 留下的 SPI1 外设） ============ */
+/* ============ 引脚定义（SPI1） ============ */
 #define OLED_SPI_SCK_PIN   GPIO_PIN_5   /* PA5  - SPI1_SCK */
 #define OLED_SPI_MOSI_PIN  GPIO_PIN_7   /* PA7  - SPI1_MOSI(SDIN) */
 #define OLED_CS_PORT       GPIOA
@@ -12,43 +20,33 @@
 #define OLED_RST_PIN       GPIO_PIN_4   /* PD4  - 复位 */
 
 static SPI_HandleTypeDef hspi1;
+static ssd1309_handle_t g_ssd1309;
 
-/* ============ 底层传输 ============ */
+/* ============ 底层平台函数（供 driver_ssd1309 回调） ============ */
 
-static void OledHW_CS(uint8_t level)
-{
-    HAL_GPIO_WritePin(OLED_CS_PORT, OLED_CS_PIN, level ? GPIO_PIN_SET : GPIO_PIN_RESET);
-}
-
-static void OledHW_WriteCommand(uint8_t cmd)
-{
-    OledHW_CS(0);
-    HAL_GPIO_WritePin(OLED_DC_PORT, OLED_DC_PIN, GPIO_PIN_RESET); /* DC=0 命令 */
-    HAL_SPI_Transmit(&hspi1, &cmd, 1, HAL_MAX_DELAY);
-    OledHW_CS(1);
-}
-
-static void OledHW_WriteDataBuf(const uint8_t* buff, uint16_t len)
-{
-    OledHW_CS(0);
-    HAL_GPIO_WritePin(OLED_DC_PORT, OLED_DC_PIN, GPIO_PIN_SET);   /* DC=1 数据 */
-    HAL_SPI_Transmit(&hspi1, (uint8_t*)buff, len, HAL_MAX_DELAY);
-    OledHW_CS(1);
-}
-
-static void OledHW_Reset(void)
-{
-    HAL_GPIO_WritePin(OLED_RST_PORT, OLED_RST_PIN, GPIO_PIN_RESET);
-    HAL_Delay(10);
-    HAL_GPIO_WritePin(OLED_RST_PORT, OLED_RST_PIN, GPIO_PIN_SET);
-    HAL_Delay(10);
-}
-
-/* ============ SPI1 + GPIO 初始化 ============ */
-
-static void OledHW_SPI_Init(void)
+static uint8_t platform_spi_init(void)
 {
     __HAL_RCC_SPI1_CLK_ENABLE();
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+
+    GPIO_InitTypeDef gpio = {0};
+
+    /* SCK + MOSI：复用推挽，AF5 */
+    gpio.Pin       = OLED_SPI_SCK_PIN | OLED_SPI_MOSI_PIN;
+    gpio.Mode      = GPIO_MODE_AF_PP;
+    gpio.Pull      = GPIO_NOPULL;
+    gpio.Speed     = GPIO_SPEED_FREQ_HIGH;
+    gpio.Alternate = GPIO_AF5_SPI1;
+    HAL_GPIO_Init(GPIOA, &gpio);
+
+    /* CS：普通推挽输出，初始高（不选中） */
+    gpio.Pin       = OLED_CS_PIN;
+    gpio.Mode      = GPIO_MODE_OUTPUT_PP;
+    gpio.Pull      = GPIO_NOPULL;
+    gpio.Speed     = GPIO_SPEED_FREQ_HIGH;
+    gpio.Alternate = 0;
+    HAL_GPIO_Init(OLED_CS_PORT, &gpio);
+    HAL_GPIO_WritePin(OLED_CS_PORT, OLED_CS_PIN, GPIO_PIN_SET);
 
     hspi1.Instance               = SPI1;
     hspi1.Init.Mode              = SPI_MODE_MASTER;
@@ -62,105 +60,166 @@ static void OledHW_SPI_Init(void)
     hspi1.Init.TIMode            = SPI_TIMODE_DISABLE;
     hspi1.Init.CRCCalculation    = SPI_CRCCALCULATION_DISABLE;
     hspi1.Init.CRCPolynomial     = 10;
-    if (HAL_SPI_Init(&hspi1) != HAL_OK) {
-        while (1) { }
-    }
+
+    return (HAL_SPI_Init(&hspi1) == HAL_OK) ? 0 : 1;
 }
 
-static void OledHW_GPIO_Init(void)
+static uint8_t platform_spi_deinit(void)
 {
-    GPIO_InitTypeDef gpio = {0};
+    HAL_SPI_DeInit(&hspi1);
+    return 0;
+}
 
-    __HAL_RCC_GPIOA_CLK_ENABLE();
+/* DC 需在 CS 拉低前就绪，SSD1309 在每第 8 个时钟采样 D/C# */
+static uint8_t platform_dc_gpio_init(void)
+{
     __HAL_RCC_GPIOD_CLK_ENABLE();
 
-    /* SCK + MOSI：复用推挽，AF5 */
-    gpio.Pin       = OLED_SPI_SCK_PIN | OLED_SPI_MOSI_PIN;
-    gpio.Mode      = GPIO_MODE_AF_PP;
-    gpio.Pull      = GPIO_NOPULL;
-    gpio.Speed     = GPIO_SPEED_FREQ_HIGH;
-    gpio.Alternate = GPIO_AF5_SPI1;
-    HAL_GPIO_Init(GPIOA, &gpio);
-
-    /* CS / DC / RST：普通推挽输出 */
-    gpio.Pin       = OLED_CS_PIN;
+    GPIO_InitTypeDef gpio = {0};
+    gpio.Pin       = OLED_DC_PIN;
     gpio.Mode      = GPIO_MODE_OUTPUT_PP;
     gpio.Pull      = GPIO_NOPULL;
     gpio.Speed     = GPIO_SPEED_FREQ_HIGH;
     gpio.Alternate = 0;
-    HAL_GPIO_Init(OLED_CS_PORT, &gpio);
-
-    gpio.Pin = OLED_DC_PIN;
     HAL_GPIO_Init(OLED_DC_PORT, &gpio);
+    HAL_GPIO_WritePin(OLED_DC_PORT, OLED_DC_PIN, GPIO_PIN_RESET);
 
-    gpio.Pin = OLED_RST_PIN;
-    HAL_GPIO_Init(OLED_RST_PORT, &gpio);
-
-    OledHW_CS(1); /* 初始不选中 */
+    return 0;
 }
 
-/* ============ SSD1309 初始化序列 ============ */
-
-static void OledHW_Config(void)
+static uint8_t platform_dc_gpio_deinit(void)
 {
-    static const uint8_t init_cmds[] = {
-        0xAE,        /* 关闭显示 */
-        0x20, 0x02,  /* 内存寻址模式：页寻址 */
-        0xD5, 0x80,  /* 时钟分频比 + 振荡频率 */
-        0xA8, 0x3F,  /* 复用比 1/64 */
-        0xD3, 0x00,  /* 显示偏移 */
-        0x40,        /* 显示起始行 0 */
-        0xAD, 0x8B,  /* SSD1309 专用：内部 DC-DC 使能（替代 SSD1306 的 0x8D 电荷泵） */
-        0xA1,        /* 段重映射 */
-        0xC8,        /* COM 扫描方向 */
-        0xDA, 0x12,  /* COM 引脚配置 */
-        0x81, 0x7F,  /* 对比度 */
-        0xD9, 0x22,  /* 预充电周期 */
-        0xDB, 0x40,  /* VCOMH 去选电平 */
-        0xA4,        /* 输出 RAM 内容 */
-        0xA6,        /* 正常显示（不反色） */
-        0xAF,        /* 打开显示 */
-    };
+    return 0;
+}
 
-    for (size_t i = 0; i < sizeof(init_cmds); i++) {
-        OledHW_WriteCommand(init_cmds[i]);
-    }
+static uint8_t platform_dc_gpio_write(uint8_t value)
+{
+    HAL_GPIO_WritePin(OLED_DC_PORT, OLED_DC_PIN, value ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    return 0;
+}
+
+static uint8_t platform_reset_gpio_init(void)
+{
+    __HAL_RCC_GPIOD_CLK_ENABLE();
+
+    GPIO_InitTypeDef gpio = {0};
+    gpio.Pin       = OLED_RST_PIN;
+    gpio.Mode      = GPIO_MODE_OUTPUT_PP;
+    gpio.Pull      = GPIO_NOPULL;
+    gpio.Speed     = GPIO_SPEED_FREQ_HIGH;
+    gpio.Alternate = 0;
+    HAL_GPIO_Init(OLED_RST_PORT, &gpio);
+    HAL_GPIO_WritePin(OLED_RST_PORT, OLED_RST_PIN, GPIO_PIN_SET);
+
+    return 0;
+}
+
+static uint8_t platform_reset_gpio_deinit(void)
+{
+    return 0;
+}
+
+static uint8_t platform_reset_gpio_write(uint8_t value)
+{
+    HAL_GPIO_WritePin(OLED_RST_PORT, OLED_RST_PIN, value ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    return 0;
+}
+
+/* 写字节：CS 拉低 -> 发送 -> CS 拉高。每字节拉高 CS 保证字节边界被正确锁存。 */
+static uint8_t platform_spi_write_cmd(uint8_t *buf, uint16_t len)
+{
+    HAL_GPIO_WritePin(OLED_CS_PORT, OLED_CS_PIN, GPIO_PIN_RESET);
+    HAL_StatusTypeDef st = HAL_SPI_Transmit(&hspi1, buf, len, HAL_MAX_DELAY);
+    HAL_GPIO_WritePin(OLED_CS_PORT, OLED_CS_PIN, GPIO_PIN_SET);
+    return (st == HAL_OK) ? 0 : 1;
+}
+
+static void platform_delay_ms(uint32_t ms)
+{
+    HAL_Delay(ms);
+}
+
+static void platform_debug_print(const char *const fmt, ...)
+{
+    (void)fmt; /* 错误信息暂不输出 */
+}
+
+/* IIC 接口未使用，但 ssd1309_init 要求所有 link 函数非空，给空实现 */
+static uint8_t platform_iic_init(void)
+{
+    return 0;
+}
+
+static uint8_t platform_iic_deinit(void)
+{
+    return 0;
+}
+
+static uint8_t platform_iic_write(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len)
+{
+    (void)addr;
+    (void)reg;
+    (void)buf;
+    (void)len;
+    return 0;
 }
 
 /* ============ 对外接口 ============ */
 
 void OledHW_Init(void)
 {
-    OledHW_SPI_Init();
-    OledHW_GPIO_Init();
-    OledHW_Reset();
-    OledHW_Config();
-    HAL_Delay(100); /* 上电稳定 */
-    OledHW_Clear();
+    DRIVER_SSD1309_LINK_INIT(&g_ssd1309, ssd1309_handle_t);
+
+    DRIVER_SSD1309_LINK_SPI_INIT(&g_ssd1309, platform_spi_init);
+    DRIVER_SSD1309_LINK_SPI_DEINIT(&g_ssd1309, platform_spi_deinit);
+    DRIVER_SSD1309_LINK_SPI_WRITE_COMMAND(&g_ssd1309, platform_spi_write_cmd);
+    DRIVER_SSD1309_LINK_SPI_COMMAND_DATA_GPIO_INIT(&g_ssd1309, platform_dc_gpio_init);
+    DRIVER_SSD1309_LINK_SPI_COMMAND_DATA_GPIO_DEINIT(&g_ssd1309, platform_dc_gpio_deinit);
+    DRIVER_SSD1309_LINK_SPI_COMMAND_DATA_GPIO_WRITE(&g_ssd1309, platform_dc_gpio_write);
+    DRIVER_SSD1309_LINK_RESET_GPIO_INIT(&g_ssd1309, platform_reset_gpio_init);
+    DRIVER_SSD1309_LINK_RESET_GPIO_DEINIT(&g_ssd1309, platform_reset_gpio_deinit);
+    DRIVER_SSD1309_LINK_RESET_GPIO_WRITE(&g_ssd1309, platform_reset_gpio_write);
+    DRIVER_SSD1309_LINK_DELAY_MS(&g_ssd1309, platform_delay_ms);
+    DRIVER_SSD1309_LINK_DEBUG_PRINT(&g_ssd1309, platform_debug_print);
+    DRIVER_SSD1309_LINK_IIC_INIT(&g_ssd1309, platform_iic_init);
+    DRIVER_SSD1309_LINK_IIC_DEINIT(&g_ssd1309, platform_iic_deinit);
+    DRIVER_SSD1309_LINK_IIC_WRITE(&g_ssd1309, platform_iic_write);
+
+    ssd1309_set_interface(&g_ssd1309, SSD1309_INTERFACE_SPI);
+    ssd1309_init(&g_ssd1309);   /* 复位 + SPI 初始化 */
+    platform_delay_ms(100);     /* 复位后留足稳定时间，再发命令 */
+
+    /* 初始化命令序列（与 datasheet / 商家驱动一致，0xFD 0x12 解锁为关键） */
+    ssd1309_set_mcu_interface_lock(&g_ssd1309, SSD1309_BOOL_FALSE);      /* 0xFD 0x12 解锁命令锁 */
+    ssd1309_set_memory_addressing_mode(&g_ssd1309, SSD1309_MEMORY_ADDRESSING_MODE_PAGE);
+    ssd1309_set_display_clock(&g_ssd1309, 0x0A, 0x00);                   /* 0xD5 0xA0 */
+    ssd1309_set_multiplex_ratio(&g_ssd1309, 0x3F);                       /* 0xA8 0x3F */
+    ssd1309_set_display_offset(&g_ssd1309, 0x00);                        /* 0xD3 0x00 */
+    ssd1309_set_display_start_line(&g_ssd1309, 0x00);                    /* 0x40 */
+    ssd1309_set_segment_remap(&g_ssd1309, SSD1309_SEGMENT_COLUMN_ADDRESS_127); /* 0xA1 */
+    ssd1309_set_scan_direction(&g_ssd1309, SSD1309_SCAN_DIRECTION_COMN_1_START); /* 0xC8 */
+    ssd1309_set_com_pins_hardware_conf(&g_ssd1309, SSD1309_PIN_CONF_ALTERNATIVE,
+                                       SSD1309_LEFT_RIGHT_REMAP_DISABLE);       /* 0xDA 0x12 */
+    ssd1309_set_contrast(&g_ssd1309, 0xBF);                              /* 0x81 0xBF */
+    ssd1309_set_precharge_period(&g_ssd1309, 0x05, 0x02);                /* 0xD9 0x25 */
+    ssd1309_set_deselect_level(&g_ssd1309, SSD1309_DESELECT_LEVEL_0P78); /* 0xDB 0x34 */
+    ssd1309_set_entire_display(&g_ssd1309, SSD1309_ENTIRE_DISPLAY_OFF);  /* 0xA4 */
+    ssd1309_set_display_mode(&g_ssd1309, SSD1309_DISPLAY_MODE_NORMAL);   /* 0xA6 */
+    ssd1309_clear(&g_ssd1309);                                          /* 先清屏 */
+    ssd1309_set_display(&g_ssd1309, SSD1309_DISPLAY_ON);                /* 0xAF 最后点亮 */
 }
 
-void OledHW_Refresh(const PIXEL_TYPE* buffer)
+void OledHW_Refresh(void)
 {
-    if (buffer == NULL) {
-        return;
-    }
-
-    for (uint8_t page = 0; page < OLED_SCREEN_HEIGHT / 8; page++) {
-        OledHW_WriteCommand(0xB0 + page);                         /* 页地址 */
-        OledHW_WriteCommand(0x00);                               /* 列地址低 4 位 */
-        OledHW_WriteCommand(0x10);                               /* 列地址高 4 位 */
-        OledHW_WriteDataBuf(&buffer[page * OLED_SCREEN_WIDTH], OLED_SCREEN_WIDTH);
-    }
+    ssd1309_gram_update(&g_ssd1309);
 }
 
 void OledHW_Clear(void)
 {
-    static uint8_t zero[OLED_SCREEN_WIDTH] = {0};
+    ssd1309_clear(&g_ssd1309);
+}
 
-    for (uint8_t page = 0; page < OLED_SCREEN_HEIGHT / 8; page++) {
-        OledHW_WriteCommand(0xB0 + page);
-        OledHW_WriteCommand(0x00);
-        OledHW_WriteCommand(0x10);
-        OledHW_WriteDataBuf(zero, OLED_SCREEN_WIDTH);
-    }
+ssd1309_handle_t *OledHW_GetHandle(void)
+{
+    return &g_ssd1309;
 }

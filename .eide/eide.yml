@@ -19,6 +19,7 @@ srcDirs:
   - Src/libs/voice/src
   - Src/service/grabservice
   - Src/service/navservice
+  - Src/libs/oled/src
 virtualFolder:
   name: <virtual_root>
   files: []
@@ -52,6 +53,7 @@ targets:
         - Src/libs/voice/inc
         - Src/service/grabservice
         - Src/service/navservice
+        - Src/libs/oled/inc
       libList: []
     excludeList: []
     settings:

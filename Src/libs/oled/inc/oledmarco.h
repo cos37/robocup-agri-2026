@@ -2,6 +2,7 @@
 #define _OLED_MARCO_H_
 
 #include <stdint.h>
+#include <stddef.h>
 
 #define PIXEL_TYPE uint8_t
 

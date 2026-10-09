@@ -4,6 +4,7 @@
 #include "task.h"
 #include "peripheral_task.h"
 #include "display&debug_task.h"
+#include "oledhardware.h"
 #include "usart.h"
 #include "imu.h"
 #include "can.h"
@@ -96,6 +97,7 @@ int main(void) {
     
     Voice_StartTask(5, 256);     // asynchronous JQ8x00 playback service
     // Peripheral_Task_Create();     // 创建外设任务
+    OledHW_Init();               // 初始化 SSD1309 OLED（调度器启动前，HAL_Delay 可用）
     DisplayDebugTaskCreate();     // 创建显示调试任务
     xTaskCreate(vShellTask, "Shell", 512, NULL, 5, NULL);
     Create_ControrTask();

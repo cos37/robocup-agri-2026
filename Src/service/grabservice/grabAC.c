@@ -23,6 +23,7 @@
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
 #define SAFE_Z         0.22f    // 安全高度
 #define PIXEL_THRESH   100      // X方向像素对准阈值
+#define BAD_RELEASE_ROT 0.5236f // 坏果移除：J0 在释放位基础上旋转 30° (rad)
 
 /* ===== 状态机 ===== */
 enum GrabState_e {
@@ -39,6 +40,8 @@ enum GrabState_e {
     G_RELEASE_MOVE,      // 移动到释放点
     G_RELEASE_WAIT,      // 等待到达
     G_RELEASE_OPEN,      // 张开夹爪
+    G_BAD_RELEASE_ROTATE, // 坏果：J0 旋转 +30° 移除
+    G_BAD_RELEASE_OPEN,   // 坏果：旋转到位后释放
     G_DONE,              // 本次抓取完成（移动回安全位）
     G_VOICE_WAIT,        // 等待播报完成
 };
@@ -63,6 +66,7 @@ static uint8_t  g_decide_retry  = 0;    // 决策重试计数
 static uint32_t g_voice_wait_enter = 0; // 进入 G_VOICE_WAIT 的时刻(ms)
 static uint8_t  g_swing_step = 0;       // 无目标时 J0 摆动步数（0=未开始）
 static float    g_j0_swing_ref = 0.0f;  // 进入摆动时的 J0 参考角
+static uint8_t  g_is_bad = 0;           // 1=本次抓到坏果，释放时旋转 J0 移除
 /* 按水果种类分别计数（A区+C区 累加）。下标 = FRUIT code - FRUIT_APPLE：
  * 0=苹果 1=梨 2=南瓜 3=辣椒 4=西红柿 5=洋葱 */
 static uint8_t  g_fruit_count[6] = {0};
@@ -145,6 +149,7 @@ static void GrabIdle(void)
     g_no_detect_count = 0;
     g_pitch_adj_step  = 0;
     g_swing_step = 0;
+    g_is_bad = 0;
 
     // 机械臂先延伸到目标上方；决策（是否抓）在拿到类型之后再判断
     ArmReqThen(G_DETECT_MOVE,
@@ -330,6 +335,7 @@ static void GrabGetType(void)
         }
 
         /* 成熟 (OBJ_RIPE) 或坏果 (OBJ_GOOFF)：继续对齐抓取 */
+        g_is_bad = (lable & OBJ_GOOFF) ? 1 : 0;
         printf("[GRAB] %s%s, proceed to align\r\n",
                (lable & OBJ_RIPE) ? "ripe" : "",
                (lable & OBJ_GOOFF) ? "bad" : "");
@@ -528,10 +534,43 @@ static void GrabLiftWait(void)
 
 static void GrabReleaseMove(void)
 {
-    // 移到释放点
-    ArmReqThen(G_RELEASE_WAIT,
+    // 坏果走移除流程（旋转 J0），好果直接释放
+    enum GrabState_e next = g_is_bad ? G_BAD_RELEASE_ROTATE : G_RELEASE_WAIT;
+    ArmReqThen(next,
                0.2f, 0.0f, 0.2f, DETECT_PITCH,
                STRATEGY_NONE_STRATEGY);
+}
+
+static void GrabBadReleaseRotate(void)
+{
+    // 先等机械臂移动到释放位
+    if (!IsArmFree()) {
+        if (ArmGetError() != ARM_ERR_NONE) {
+            printf("[GRAB] bad release move error: %d, skip to done\r\n", ArmGetError());
+            ArmClearError();
+            g_state = G_DONE;
+        }
+        return;
+    }
+
+    // 到达释放位：坏果按左右旋转 J0 30°（左边 +30°，右边 -30°），甩到同侧外沿
+    joint_t* j0 = GetJoint(0);
+    float dir = (g_aim[1] >= 0.0f) ? 1.0f : -1.0f;   // y≥0 判为左边，否则右边
+    float new_ang = j0->read_angle() + dir * BAD_RELEASE_ROT;
+    if (new_ang > j0->joint_max) new_ang = j0->joint_max;
+    if (new_ang < j0->joint_min) new_ang = j0->joint_min;
+    j0->write_angle(new_ang);
+    printf("[GRAB] bad fruit: rotate J0 %+.0f° -> %.3f\r\n", dir * 30.0f, new_ang);
+    g_state = G_BAD_RELEASE_OPEN;
+}
+
+static void GrabBadReleaseOpen(void)
+{
+    // 等旋转稳定后张开夹爪，坏果掉落
+    vTaskDelay(pdMS_TO_TICKS(600));
+    GrabOpen();
+    vTaskDelay(pdMS_TO_TICKS(400));
+    g_state = G_DONE;   // 走正常 DONE 流程回安全位（J0 随笛卡尔移动旋回）
 }
 
 static void GrabReleaseWait(void)
@@ -635,6 +674,8 @@ void GrabACTask(void* param)
         case G_GRAB_LIFT_WAIT: GrabLiftWait();      break;
         case G_RELEASE_MOVE:   GrabReleaseMove();   break;
         case G_RELEASE_WAIT:   GrabReleaseWait();   break;
+        case G_BAD_RELEASE_ROTATE: GrabBadReleaseRotate(); break;
+        case G_BAD_RELEASE_OPEN:   GrabBadReleaseOpen();   break;
         case G_DONE:           GrabDone();          break;
         case G_VOICE_WAIT:     GrabVoiceWait();     break;
         default:               g_state = G_IDLE;    break;

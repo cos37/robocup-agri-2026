@@ -73,13 +73,13 @@ void NavSimpefyInit(void)
     for (int i = 0; i < 4; i++) {
         p = &rightGruop[i];
         p->x = 2.7f - 0.5f * (i + 1);
-        p->y =-3.15f;
+        p->y =-3.1f;
         AddNavListItemTail(&head, p);
     }
 
     /* QR 点：扫二维码时朝向 -pi/2，其余路点统一朝向 0.0f */
     QR_Point.x = 0.3f;
-    QR_Point.y = -3.15f;
+    QR_Point.y = -3.1f;
     QR_Point.yaw = -PI / 2.0f;
     AddNavListItemTail(&head, &QR_Point);
 

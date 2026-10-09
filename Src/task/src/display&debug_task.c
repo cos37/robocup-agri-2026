@@ -10,6 +10,7 @@
 #include "task.h"
 #include "chass.h"
 #include "app_date.h"
+#include "oledhardware.h"
 #include <stdio.h>
 
 
@@ -36,15 +37,16 @@ void Date_Collector(void *parm)
 
 void DisplayDebugTask(void *parameters)
 {
-    // (void)parameters;
+    (void)parameters;
 
-    // OLED_u8g2_Init();
+    ssd1309_handle_t *oled = OledHW_GetHandle();
 
-    // char buf[32];
-
-    // for (;;) {
-
-    // }
+    /* 全亮：整屏所有像素点亮（128x64） */
+    for (;;) {
+        ssd1309_gram_fill_rect(oled, 0, 0, 127, 63, 1);
+        OledHW_Refresh();
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
 }
 
 /* ================================================================
@@ -53,8 +55,6 @@ void DisplayDebugTask(void *parameters)
 
 void DisplayDebugTaskCreate(void)
 {
-    // xTaskCreate(DisplayDebugTask, "DisplayDebug", 1024, NULL,
-    //             tskIDLE_PRIORITY + 9, NULL);
-    // xTaskCreate(Date_Collector, "Date", 256, NULL,
-    //             tskIDLE_PRIORITY + 1, NULL);
+    xTaskCreate(DisplayDebugTask, "DisplayDebug", 512, NULL,
+                tskIDLE_PRIORITY + 9, NULL);
 }
