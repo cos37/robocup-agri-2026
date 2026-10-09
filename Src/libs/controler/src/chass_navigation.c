@@ -8,52 +8,6 @@
 #include "queue.h"
 #include "semphr.h"
 #include "myqueuepack.h"
-
-/*============================ 宏定义 ============================*/
-
-/* 单次导航兜底超时：超过此时长仍没回到 IDLE，强制回 IDLE 并停轮，防止状态机自锁。
- * 需大于 application.c 的 NAV_TIMEOUT_MS(20s)，让 AppC 先超时中止，这里只做恢复兜底。 */
-#define NAV_MOVE_TIMEOUT_MS  25000
-
-/* 导航心跳间隔：导航耗时超过 3s 后周期性打印诊断信息 */
-#define NAV_HEARTBEAT_MS     3000
-
-/* ---- 倒车判定阈值：目标方向与车头夹角 > 120°（即车尾 ±60° 锥内）---- */
-#define REVERSE_ANGLE_THRESH  (2.0943951f)  /* 120° = 2*PI/3 */
-
-/* ---- 目标对准状态 (TARGET_ALIGN) ---- */
-#define ALIGN_KP         2.8f     // 比例系数
-#define ALIGN_KD         0.3f     // 微分系数
-#define ALIGN_FF_BASE    0.6f     // 前馈基础值
-#define ALIGN_FF_THRESH  0.15f    // 前馈启用误差阈值
-#define MAX_ANGULAR      0.5f     // 最大角速度 (rad/s)
-#define ALIGN_ERR_THRESH 0.02f    // 对准完成误差阈值 (rad)
-
-/* ---- 直线巡航状态 (MOVING) ---- */
-#define MOVE_LINEAR_SPEED    0.25f    // 巡航线速度 (m/s)
-#define MOVE_ANGULAR_KP      1.5f    // 航向比例系数
-#define MOVE_ANGULAR_KD      0.1f    // 航向微分系数
-#define MOVE_ARRIVE_DIST     0.03f   // 到达判定距离 (m)
-#define MOVE_MIN_LINEAR      0.02f   // 最小线速度 (减速时)
-#define MOVE_MAX_ANGULAR     0.5f    // 最大角速度 (rad/s)
-
-/* ---- 到达微调状态 (ARRIVED) ---- */
-#define ARRIVED_ANGULAR_KP      2.8f    // 航向比例系数（与 ALIGN 对齐，避免小误差时输出过小）
-#define ARRIVED_ANGULAR_KD      0.1f    // 航向微分系数
-#define ARRIVED_MAX_ANGULAR     0.5f    // 微调最大角速度 (rad/s)
-/* 对准完成阈值：原 0.01rad(0.57°)太紧。误差降到 0.6° 左右时 PD 输出只剩约 0.9RPM，
- * 落在电机低速死区里停住，永远到不了目标 → 卡死直到 20s 超时中止。
- * 放宽到与 ALIGN 一致的 0.03rad(1.7°)，在进入死区前就判到达。 */
-#define ARRIVED_ERR_THRESH      0.02f   // 对准完成阈值 (rad)
-
-/* ---- 倒车巡航状态 (REVERSE_MOVING) ---- */
-#define REV_LINEAR_SPEED    0.2f    // 倒车线速度 (m/s)，比正向慢
-#define REV_ANGULAR_KP      1.5f     // 航向比例系数
-#define REV_ANGULAR_KD      0.1f     // 航向微分系数
-#define REV_ARRIVE_DIST     0.02f    // 到达判定距离 (m)
-#define REV_MIN_LINEAR      0.02f    // 最小线速度
-#define REV_MAX_ANGULAR     0.5f     // 最大角速度 (rad/s)
-
 /*============================ 类型定义 ============================*/
 
 typedef enum {
@@ -79,6 +33,23 @@ static SemaphoreHandle_t nav_done_sem = NULL;
 static Navigation_State_t navigation_state = NAVIGATION_STATE_IDLE;
 static position_t target = {0};
 static position_t start  = {0};
+static bool nav_state_enter = true;
+static uint32_t align_stable_since = 0;
+static bool align_stable_active = false;
+
+/* Require a continuous 100 ms within tolerance before leaving alignment. */
+static bool Navigation_HeadingStable(float err, float tolerance)
+{
+    if (fabsf(err) >= tolerance) {
+        align_stable_active = false;
+        return false;
+    }
+    if (!align_stable_active) {
+        align_stable_active = true;
+        align_stable_since = HAL_GetTick();
+    }
+    return (uint32_t)(HAL_GetTick() - align_stable_since) >= 100U;
+}
 
 /*============================ 函数声明 ============================*/
 
@@ -102,6 +73,13 @@ void ChassNavigationInit(void)
 }
 
 
+/* 单次导航兜底超时：超过此时长仍没回到 IDLE，强制回 IDLE 并停轮，防止状态机自锁。
+ * 需大于 application.c 的 NAV_TIMEOUT_MS(20s)，让 AppC 先超时中止，这里只做恢复兜底。 */
+#define NAV_MOVE_TIMEOUT_MS  25000
+
+/* 导航心跳间隔：导航耗时超过 3s 后周期性打印诊断信息 */
+#define NAV_HEARTBEAT_MS     3000
+
 /**
  * @brief 导航主控函数，由外部周期调用
  */
@@ -110,6 +88,10 @@ void Chass_NavigationControl(void)
     static uint32_t nav_begin_tick = 0;   /* 本次导航开始时刻 */
     static uint32_t nav_hb_tick = 0;      /* 上次心跳打印时刻 */
     Navigation_State_t prev_state = navigation_state;
+    static Navigation_State_t dispatched_state = NAVIGATION_STATE_IDLE;
+    nav_state_enter = (navigation_state != dispatched_state);
+    dispatched_state = navigation_state;
+    if (nav_state_enter) align_stable_active = false;
 
     switch (navigation_state) {
         case NAVIGATION_STATE_IDLE:
@@ -236,6 +218,9 @@ void NavigationResetNotify(void)
 
 /*============================ 状态机函数 ============================*/
 
+/* ---- 倒车判定阈值：目标方向与车头夹角 > 120°（即车尾 ±60° 锥内）---- */
+#define REVERSE_ANGLE_THRESH  (2.0943951f)  /* 120° = 2*PI/3 */
+
 /**
  * @brief 空闲状态处理函数（等队列数据，判断正/倒车）
  */
@@ -279,27 +264,32 @@ static void Navigation_IDLE_Func(void)
 
 /*------------------ 目标对准状态 (TARGET_ALIGN) ------------------*/
 
+#define ALIGN_KP         2.8f     // 比例系数
+#define ALIGN_KD         0.3f     // 微分系数
+#define ALIGN_FF_BASE    0.6f     // 前馈基础值
+#define ALIGN_FF_THRESH  0.15f    // 前馈启用误差阈值
+#define MAX_ANGULAR      0.5f     // 最大角速度 (rad/s)，同步主分支 b6349cb
+#define ALIGN_ERR_THRESH 0.02f    // 对准完成误差阈值 (rad)
+
 static void Navigation_TALIGN_Func(void)
 {
     static bool first = true;                   // 首次进入标志
     static float TalingYaw = 0.0f;              // 目标航向角
     static uint32_t last_time = 0;              // 上次调用时刻
     static float last_err = 0.0f;               // 上次误差（用于微分）
-    static Navigation_State_t last_state = NAVIGATION_STATE_IDLE;
 
     // 1. 状态切换检测，重置初始化标志
-    if (last_state != NAVIGATION_STATE_TARGET_ALIGN) {
+    if (nav_state_enter) {
         first = true;
         last_err = 0.0f;
     }
-    last_state = NAVIGATION_STATE_TARGET_ALIGN;
 
     // 2. 首次进入（或重新进入），计算目标航向
     if (first) {
         float dx = target.x - start.x;
         float dy = target.y - start.y;
         if (dx == 0.0f && dy == 0.0f) {
-            navigation_state = NAVIGATION_STATE_IDLE;
+            navigation_state = NAVIGATION_STATE_ARRIVED;
             return;
         }
         TalingYaw = atan2f(dy, dx);
@@ -343,6 +333,7 @@ static void Navigation_TALIGN_Func(void)
         angular_speed = -MAX_ANGULAR;
     }
 
+    if (fabsf(err) < ALIGN_ERR_THRESH) angular_speed = 0.0f;
     Chass_SetSpeed(0.0f, angular_speed);   // 原地旋转
 
     // 8. 更新状态变量
@@ -350,7 +341,8 @@ static void Navigation_TALIGN_Func(void)
     last_time = now;
 
     // 9. 判断对准完成
-    if (fabsf(err) < ALIGN_ERR_THRESH) {
+    if (Navigation_HeadingStable(err, ALIGN_ERR_THRESH)) {
+        Chass_SetSpeed(0.0f, 0.0f);
         navigation_state = NAVIGATION_STATE_MOVING;
         first = true;
     }
@@ -358,18 +350,23 @@ static void Navigation_TALIGN_Func(void)
 
 /*------------------ 直线巡航状态 (MOVING) ------------------*/
 
+#define MOVE_LINEAR_SPEED    0.25f    // 巡航线速度 (m/s)
+#define MOVE_ANGULAR_KP      1.5f    // 航向比例系数
+#define MOVE_ANGULAR_KD      0.1f    // 航向微分系数
+#define MOVE_ARRIVE_DIST     0.03f   // 到达判定距离 (m)
+#define MOVE_MIN_LINEAR      0.02f   // 最小线速度 (减速时)
+#define MOVE_MAX_ANGULAR     0.5f    // 最大角速度 (rad/s)
+
 static void Navigation_MOVING_Func(void)
 {
     static uint32_t last_time = 0;
     static float last_err = 0.0f;
-    static Navigation_State_t last_state = NAVIGATION_STATE_IDLE;
 
     // 状态切换检测（重置 D 项）
-    if (last_state != NAVIGATION_STATE_MOVING) {
+    if (nav_state_enter) {
         last_err = 0.0f;
         last_time = HAL_GetTick();
     }
-    last_state = NAVIGATION_STATE_MOVING;
 
     // 1. 计算到目标点的向量及距离
     float dx = target.x - g_robot_pos.x;
@@ -435,6 +432,14 @@ static void Navigation_MOVING_Func(void)
 
 /*------------------ 到达微调状态 (ARRIVED) ------------------*/
 
+#define ARRIVED_ANGULAR_KP      2.8f    // 航向比例系数（与 ALIGN 对齐，避免小误差时输出过小）
+#define ARRIVED_ANGULAR_KD      0.1f    // 航向微分系数
+#define ARRIVED_MAX_ANGULAR     0.5f    // 微调最大角速度 (rad/s)
+/* 对准完成阈值：原 0.01rad(0.57°)太紧。误差降到 0.6° 左右时 PD 输出只剩约 0.9RPM，
+ * 落在电机低速死区里停住，永远到不了目标 → 卡死直到 20s 超时中止。
+ * 放宽到与 ALIGN 一致的 0.03rad(1.7°)，在进入死区前就判到达。 */
+#define ARRIVED_ERR_THRESH      0.02f   // 对准完成阈值 (rad)
+
 /**
  * @brief 到达后的航向微调，完成后自动切回 IDLE
  */
@@ -442,14 +447,12 @@ static void Navigation_ARRIVED_Func(void)
 {
     static uint32_t last_time = 0;
     static float last_err = 0.0f;
-    static Navigation_State_t last_state = NAVIGATION_STATE_IDLE;
 
     // 状态切换检测（重置 D 项）
-    if (last_state != NAVIGATION_STATE_ARRIVED) {
+    if (nav_state_enter) {
         last_err = 0.0f;
         last_time = HAL_GetTick();
     }
-    last_state = NAVIGATION_STATE_ARRIVED;
 
     // 1. 计算航向误差（归一化）
     float err = target.yaw - g_robot_pos.yaw;
@@ -462,9 +465,12 @@ static void Navigation_ARRIVED_Func(void)
     // 2. 完成判断
     if (fabsf(err) < ARRIVED_ERR_THRESH) {
         Chass_SetSpeed(0.0f, 0.0f);
-        navigation_state = NAVIGATION_STATE_IDLE;
+        if (Navigation_HeadingStable(err, ARRIVED_ERR_THRESH)) {
+            navigation_state = NAVIGATION_STATE_IDLE;
+        }
         return;
     }
+    align_stable_active = false;
 
     // 3. 时间间隔
     uint32_t now = HAL_GetTick();
@@ -507,21 +513,19 @@ static void Navigation_Reverse_TARGET_ALIGN_Func(void)
     static float TalingYaw = 0.0f;
     static uint32_t last_time = 0;
     static float last_err = 0.0f;
-    static Navigation_State_t last_state = NAVIGATION_STATE_IDLE;
 
     /* 状态切换：重置 */
-    if (last_state != NAVIGATION_STATE_REVERSE_TARGET_ALIGN) {
+    if (nav_state_enter) {
         first = true;
         last_err = 0.0f;
     }
-    last_state = NAVIGATION_STATE_REVERSE_TARGET_ALIGN;
 
     /* 首次进入：计算倒车对准目标航向 */
     if (first) {
         float dx = target.x - start.x;
         float dy = target.y - start.y;
         if (dx == 0.0f && dy == 0.0f) {
-            navigation_state = NAVIGATION_STATE_IDLE;
+            navigation_state = NAVIGATION_STATE_ARRIVED;
             return;
         }
         /* 车尾对准目标方向 = 目标方向角 + PI */
@@ -565,13 +569,15 @@ static void Navigation_Reverse_TARGET_ALIGN_Func(void)
         angular_speed = -MAX_ANGULAR;
     }
 
+    if (fabsf(err) < ALIGN_ERR_THRESH) angular_speed = 0.0f;
     Chass_SetSpeed(0.0f, angular_speed);
 
     last_err = err;
     last_time = now;
 
     /* 对准完成 → 倒车巡航 */
-    if (fabsf(err) < ALIGN_ERR_THRESH) {
+    if (Navigation_HeadingStable(err, ALIGN_ERR_THRESH)) {
+        Chass_SetSpeed(0.0f, 0.0f);
         printf("[NAV] reverse aligned, start backing\r\n");
         navigation_state = NAVIGATION_STATE_REVERSE_MOVING;
         first = true;
@@ -579,6 +585,13 @@ static void Navigation_Reverse_TARGET_ALIGN_Func(void)
 }
 
 /*------------------ 倒车巡航状态 (REVERSE_MOVING) ------------------*/
+
+#define REV_LINEAR_SPEED    0.2f    // 倒车线速度 (m/s)，比正向慢
+#define REV_ANGULAR_KP      1.5f     // 航向比例系数
+#define REV_ANGULAR_KD      0.1f     // 航向微分系数
+#define REV_ARRIVE_DIST     0.02f    // 到达判定距离 (m)
+#define REV_MIN_LINEAR      0.02f    // 最小线速度
+#define REV_MAX_ANGULAR     0.5f     // 最大角速度 (rad/s)
 
 /**
  * @brief 倒车巡航：以负速度行驶，航向修正基于车尾方向
@@ -590,13 +603,11 @@ static void Navigation_Reverse_MOVING_Func(void)
 {
     static uint32_t last_time = 0;
     static float last_err = 0.0f;
-    static Navigation_State_t last_state = NAVIGATION_STATE_IDLE;
 
-    if (last_state != NAVIGATION_STATE_REVERSE_MOVING) {
+    if (nav_state_enter) {
         last_err = 0.0f;
         last_time = HAL_GetTick();
     }
-    last_state = NAVIGATION_STATE_REVERSE_MOVING;
 
     /* 1. 到目标点的向量及距离 */
     float dx = target.x - g_robot_pos.x;

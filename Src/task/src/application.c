@@ -36,10 +36,10 @@ struct Position {
 
 /* C区调试：=1 时扫到二维码后不加载二维码数据，改用写死的点位/种类（跳过视觉，方便调导航+抓取）。
  * 点位 {4,3,1,10,8,9,2,11}，种类 {辣椒,西红柿,南瓜,洋葱,辣椒,南瓜,洋葱,西红柿}。 */
-#define _DEBUG_APP_C_1_ 1
+// #define _DEBUG_APP_C_1_ 1
 
 /* 只跑点+校准、不抓取：=1 时 A/C 区只导航到点位并做校准，跳过抓取（调轨迹用） */
-#define APP_RUN_POINT_NO_GRAB 1
+#define APP_RUN_POINT_NO_GRAB 0
 
 /* 单步调试：=1 时把导航/校准/抓取拆成一个个 step，shell 发 'step' 才推进下一步 */
 #define _DEBUG_STEP_ 0
@@ -151,17 +151,17 @@ void AppInit(void)
     pB[6] = POSITION(2.15f, -1.5f, 0.0f);
     pB[7] = POSITION(2.48f, -1.5f, 0.0f);
 
-    pC[0] = POSITION(0.0f, -1.90f, 0.0f);
-    pC[1] = POSITION(0.45f, -1.90f,  0.0f);
-    pC[2] = POSITION(0.95f, -1.90f,  0.0f);
-    pC[3] = POSITION(1.45f, -1.90f, 0.0f);
-    pC[4] = POSITION(1.95f, -1.90f,  0.0f);
-    pC[5] = POSITION(2.45f, -1.90f,  0.0f);
-    pC[6] = POSITION(2.45f, -2.61f,  -3.14f);
-    pC[7] = POSITION(1.95f, -2.61f,  -3.14f);
-    pC[8] = POSITION(1.45f, -2.61f,  -3.14f);
-    pC[9] = POSITION(0.95f, -2.61f,  -3.14f);
-    pC[10] = POSITION(0.45f, -2.61f, -3.14f);
+    pC[0] = POSITION(0.0f, -1.9857f, 0.0f);
+    pC[1] = POSITION(0.45f, -1.9857f,  0.0f);
+    pC[2] = POSITION(0.95f, -1.9857f,  0.0f);
+    pC[3] = POSITION(1.45f, -1.9857f, 0.0f);
+    pC[4] = POSITION(1.95f, -1.9857f,  0.0f);
+    pC[5] = POSITION(2.45f, -1.9857f,  0.0f);
+    pC[6] = POSITION(2.45f, -2.6957f,  -3.14f);
+    pC[7] = POSITION(1.95f, -2.6957f,  -3.14f);
+    pC[8] = POSITION(1.45f, -2.6957f,  -3.14f);
+    pC[9] = POSITION(0.95f, -2.6957f,  -3.14f);
+    pC[10] = POSITION(0.45f, -2.6957f, -3.14f);
     pC[11] = POSITION(0.3f, -3.15f, -PI);
 
     NavSimpefyInit();   // 初始化 C 区导航链表（环形链表 + 当前节点）
@@ -230,7 +230,7 @@ void AppA(void)
 
 #if !APP_RUN_POINT_NO_GRAB
             DebugStepWait("A grab L");
-            struct GrabReq_t req = {0.0f, 0.32f, 0, 0};   // 直接抓（A区，fruit_type 不用）
+            struct GrabReq_t req = {0.0f, 0.24f, 0, 0};   // 二号车 A 区观察位置
             xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
             if (!GrabNotifyWait(GRAB_TIMEOUT_MS)) {   // 阻塞等待抓取完成通知
                 printf("[APP] A grab timeout, abort\r\n");
@@ -239,7 +239,7 @@ void AppA(void)
             }
 
             DebugStepWait("A grab R");
-            req.y = -0.3f;
+            req.y = -0.24f;
             xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
             if (!GrabNotifyWait(GRAB_TIMEOUT_MS)) {   // 阻塞等待抓取完成通知
                 printf("[APP] A grab timeout, abort\r\n");
@@ -381,7 +381,7 @@ void AppC(void)
     case 1:
         // 机械臂让开相机视野（只做一次）
         //ArmReq(0.13822f, 0.0f, 0.3036f, 0.0f, STRATEGY_NONE_STRATEGY);
-        PortSetJointAngle(0.0f,0.0f,5.0f*PI/18.0f,0.0f);
+        PortSetJointAngle(0.0f, 0.0f, 40.0f*PI/180.0f, 23.0f*PI/180.0f);
         vTaskDelay(pdMS_TO_TICKS(1000));
         // while (!IsArmFree()) {
         //     vTaskDelay(pdMS_TO_TICKS(30));
@@ -512,12 +512,12 @@ void AppC(void)
             DebugStepWait("C grab");
             float grab_y;
             if (fruit_id <= 4) {
-                grab_y = 0.26f;                     // 往左
+                grab_y = 0.20f;                     // 往左
             } else if (fruit_id >= 9) {
-                grab_y = -0.26f;                    // 往右
+                grab_y = -0.20f;                    // 往右
             } else {
-                // 中间：w 在 rightGruop(y=-2.61)→往左(+)，在 LeftGruop(y=-1.90)→往右(-)
-                grab_y = (w->y < -2.0f) ? 0.26f : -0.26f;
+                // 中间果实：下侧 y=-3.1857 往左，上侧 y=-2.4857 往右。
+                grab_y = (w->y < -2.8f) ? 0.20f : -0.20f;
             }
             struct GrabReq_t req = {0.0f, grab_y, 1, fruit_types[k]};
             xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));

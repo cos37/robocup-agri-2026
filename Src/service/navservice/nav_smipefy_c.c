@@ -50,14 +50,14 @@ void NavSimpefyInit(void)
 
     /* 第一个点 TEMP */
     TempNode.x = 0.3f;
-    TempNode.y = -2.4f;
+    TempNode.y = -2.4857f;  // C route Y -8.57 cm; QR point unchanged
     AddNavListItemTail(&head, &TempNode);
 
     /* 左侧抓取节点 (x = 0.045, 0.545, 1.045, 1.545) */
     for (int i = 0; i < 4; i++) {
         p = &LeftGruop[i];
         p->x = 0.7f + 0.5f * i;
-        p->y = -2.4f;
+        p->y = -2.4857f;
         AddNavListItemTail(&head, p);
     }
 
@@ -65,7 +65,7 @@ void NavSimpefyInit(void)
     for (int i = 0; i < 2; i++) {
         p = &UpPoint[i];
         p->x = 2.55f;
-        p->y = -2.4f - i * 0.75f;
+        p->y = -2.4857f - i * 0.75f;
         AddNavListItemTail(&head, p);
     }
 
@@ -73,13 +73,13 @@ void NavSimpefyInit(void)
     for (int i = 0; i < 4; i++) {
         p = &rightGruop[i];
         p->x = 2.7f - 0.5f * (i + 1);
-        p->y =-3.1f;
+        p->y = -3.1857f;
         AddNavListItemTail(&head, p);
     }
 
     /* QR 点：扫二维码时朝向 -pi/2，其余路点统一朝向 0.0f */
     QR_Point.x = 0.3f;
-    QR_Point.y = -3.1f;
+    QR_Point.y = -3.15f;  // Match the actual QR parking target in application.c
     QR_Point.yaw = -PI / 2.0f;
     AddNavListItemTail(&head, &QR_Point);
 
@@ -206,9 +206,8 @@ int NavSimplifyAndEnqueue(int path_count)
     /* 清空旧队列 */
     nav_queue_head = nav_queue_tail = nav_queue_count = 0;
 
-    /* 起点一定保留 */
-    struct NavListItem *first = nav_path_nodes[0];
-    NavQueuePush(first->x, first->y, first->yaw);
+    /* Already at the start node: do not issue a short return movement. */
+    if (path_count == 1) return 0;
     int last_kept = 0;   /* 上一个保留节点在 nav_path_nodes 里的下标 */
 
     /* 中间节点：与前后两保留点不共线才保留 */
