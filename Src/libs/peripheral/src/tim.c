@@ -119,10 +119,11 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 
 void GrabOpen(void)
 {
-    set_servo_angle(60);
+    set_servo_angle(30);
 }
 
 void GrabClose(void)
 {
-    set_servo_angle(98);
+    set_servo_angle(115);
 }
+
