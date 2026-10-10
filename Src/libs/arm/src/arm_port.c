@@ -150,7 +150,7 @@ void ArmJointInit(void)
         init.write_angle = J3Write;
         init.read_angle  = J3Read;
         init.joint_min   = 0.0f;
-        init.joint_max   = 2.0f * PI / 3.0f;
+        init.joint_max   = PI;
         init.id          = 2;
         j3 = NewJoint(&init);
     }

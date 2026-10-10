@@ -17,6 +17,7 @@
 #include "voice.h"
 #include "tof.h"
 #include "nav_smipefy_c.h"
+#include "grabservice.h"
 
 extern Shell shell;
 
@@ -1023,6 +1024,53 @@ SHELL_EXPORT_CMD(
     grab_t,
     GrabTestCmd,
     "test grab with type string & mature flag: grab_t <x> <y> <type> [mature 0/1]"
+);
+
+/* ================================================================
+ * 调试辅助：在 shell 直接触发一次 GrabAC 抓取，并阻塞等待完成
+ * ================================================================ */
+int GrabACCmd(int argc, char *argv[])
+{
+    if (argc < 3) {
+        printf("Usage: grabac <x> <y> [dec 0/1] [type 11-16] [mature 0/1]\r\n");
+        printf("  dec:    0=A区直接抓(默认)  1=C区种类匹配\r\n");
+        printf("  type:   期望水果种类 11-16，仅 dec=1 时有效\r\n");
+        printf("  mature: 1=只抓成熟  0=成熟+坏果(默认)\r\n");
+        return -1;
+    }
+
+    float x = atof(argv[1]);
+    float y = atof(argv[2]);
+    uint8_t dec    = (argc >= 4) ? (uint8_t)atoi(argv[3]) : 0;
+    uint8_t type   = (argc >= 5) ? (uint8_t)atoi(argv[4]) : 0;
+    uint8_t mature = (argc >= 6) ? (uint8_t)atoi(argv[5]) : 0;
+
+    struct GrabReq_t req = {x, y, dec, type, mature};
+
+    /* 清掉可能残留的完成信号，避免把上次的完成当成这次的 */
+    GrabResetNotify();
+
+    if (xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1)) != pdTRUE) {
+        printf("grabac: grab_ac queue full (GrabAC busy?)\r\n");
+        return -1;
+    }
+    printf("grabac: (%.2f, %.2f) dec=%u type=%u mature=%u -> waiting...\r\n",
+           x, y, dec, type, mature);
+
+    /* 阻塞等抓取完成，超时 30s（与 AppC 的 GRAB_TIMEOUT_MS 一致） */
+    if (GrabNotifyWait(30000)) {
+        printf("grabac: done\r\n");
+        return 0;
+    }
+    printf("grabac: timeout\r\n");
+    return -1;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    grabac,
+    GrabACCmd,
+    "debug: trigger one GrabAC grab and block until done: grabac <x> <y> [dec] [type] [mature]"
 );
 
 int MotSyncCmd(int argc, char *argv[])

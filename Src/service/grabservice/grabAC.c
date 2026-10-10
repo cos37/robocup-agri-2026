@@ -10,15 +10,16 @@
 #include "voice.h"
 
 /* ===== 常量配置 ===== */
-#define DETECT_Z       0.13f    // 观察高度 (base 系)
+#define DETECT_Z       0.20f    // 观察高度 (base 系)
 #define TEMP_Z         0.25f    // 临时高度 (base 系)
-#define GRAB_Z        0.05f    // 抓取高度
-#define RELEASE_Z      0.20f    // 释放高度
+#define GRAB_Z        0.03f    // 抓取高度
+#define RELEASE_Z      0.2f    // 释放高度
 #define DETECT_PITCH     1.0472f  // A区观察姿态 (60°)
-#define DETECT_PITCH_C   1.3090f  // C区观察姿态 (75°)
+#define DETECT_PITCH_C   0.3732f  // C区观察姿态 (23°)
 #define GRAB_RADIUS_A    0.42f    // A区抓取半径 (m)
 #define GRAB_RADIUS_C    0.37f    // C区抓取半径 (m)
-#define GRAB_C_DETECT_HIGH 0.15f   
+#define DETECT_Z_C     0.05f    // C区最终观察高度 (base 系)，低于 A 区
+#define RELEASE_PITCH  1.0472f  // 释放姿态 (60°)     
 #define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
 #define SAFE_Z         0.22f    // 安全高度
@@ -30,7 +31,8 @@ enum GrabState_e {
     G_IDLE = 0,
     G_DECIDE,            // 已弃用：C区改用 MCU 侧 fruit_type 匹配，不再查 decision_queue
     G_DETECT_MOVE,       // 移动到临时高度 TEMP_Z
-    G_DETECT_DESCEND,    // 下降到观察高度 DETECT_Z
+    G_DETECT_DESCEND,    // 下降到最终观察高度（A区 DETECT_Z / C区 DETECT_Z_C）
+    G_DETECT_DESCEND_C,  // C区：先降到 0.2 中间高度，再降到最终观察高度
     G_GET_TYPE,          // 查询水果种类和成熟度
     G_DETECT_LOOK,       // K230 视觉微调
     G_GRAB_WAIT,         // 等待抓取到位
@@ -94,7 +96,7 @@ static inline float CurGrabRadius(void)
 }
 static inline float CurDetectZ(void)
 {
-    return g_need_decision ? GRAB_C_DETECT_HIGH : DETECT_Z;
+    return g_need_decision ? DETECT_Z_C : DETECT_Z;
 }
 
 /* ===== 辅助：发起运动 + 切状态 ===== */
@@ -230,10 +232,17 @@ static void GrabDecide(void)
 static void GrabDetectMove(void)
 {
     if (IsArmFree()) {
-        // TEMP_Z 到达，下降到观察高度 DETECT_Z
-        ArmReqThen(G_DETECT_DESCEND,
-                   g_aim[0], g_aim[1], CurDetectZ(), CurDetectPitch(),
-                   STRATEGY_NONE_STRATEGY);
+        if (g_need_decision) {
+            // C区：先降到中间高度 DETECT_Z(0.2)，再降到最终观察高度
+            ArmReqThen(G_DETECT_DESCEND_C,
+                       g_aim[0], g_aim[1], DETECT_Z, CurDetectPitch(),
+                       STRATEGY_NONE_STRATEGY);
+        } else {
+            // A区：直接下降到观察高度 DETECT_Z
+            ArmReqThen(G_DETECT_DESCEND,
+                       g_aim[0], g_aim[1], CurDetectZ(), CurDetectPitch(),
+                       STRATEGY_NONE_STRATEGY);
+        }
     } else if (ArmGetError() != ARM_ERR_NONE) {
         printf("[GRAB] detect move error: %d, retry %d/%d\r\n",
                ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
@@ -262,6 +271,27 @@ static void GrabDetectDescend(void)
         ArmClearError();
         if (++g_grab_retry < GRAB_MAX_RETRY) {
             ArmReq(g_aim[0], g_aim[1], CurDetectZ(), CurDetectPitch(),
+                   STRATEGY_NONE_STRATEGY);
+        } else {
+            g_state = G_IDLE;
+        }
+    }
+}
+
+/* C区两步下降：先到 0.2 中间高度，再到 0.1 最终观察高度（避免一次降太低撞到目标） */
+static void GrabDetectDescendC(void)
+{
+    if (IsArmFree()) {
+        // 到达 0.2 中间高度，继续下降到 C 区最终观察高度
+        ArmReqThen(G_DETECT_DESCEND,
+                   g_aim[0], g_aim[1], CurDetectZ(), CurDetectPitch(),
+                   STRATEGY_NONE_STRATEGY);
+    } else if (ArmGetError() != ARM_ERR_NONE) {
+        printf("[GRAB] C descend-mid error: %d, retry %d/%d\r\n",
+               ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
+        ArmClearError();
+        if (++g_grab_retry < GRAB_MAX_RETRY) {
+            ArmReq(g_aim[0], g_aim[1], DETECT_Z, CurDetectPitch(),
                    STRATEGY_NONE_STRATEGY);
         } else {
             g_state = G_IDLE;
@@ -326,8 +356,12 @@ static void GrabGetType(void)
             return;
         }
 
-        /* mature_only=1：只抓成熟(ripe)，坏果(未成熟+损坏)也跳过 */
-        if (g_mature_only && !(lable & OBJ_RIPE)) {
+        /* 坏果 (OBJ_GOOFF)：该标签会同时出现在成熟和未成熟果实上，一旦出现必须去除，
+         * 所以先判定坏果并放行，不受 mature_only 限制。 */
+        g_is_bad = (lable & OBJ_GOOFF) ? 1 : 0;
+
+        /* mature_only=1：只抓成熟(ripe)；坏果已优先放行，仅对非坏果生效 */
+        if (!g_is_bad && g_mature_only && !(lable & OBJ_RIPE)) {
             printf("[GRAB] mature_only, not ripe (lable=0x%02X), skip\r\n", lable);
             ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
                        STRATEGY_NONE_STRATEGY);
@@ -335,10 +369,9 @@ static void GrabGetType(void)
         }
 
         /* 成熟 (OBJ_RIPE) 或坏果 (OBJ_GOOFF)：继续对齐抓取 */
-        g_is_bad = (lable & OBJ_GOOFF) ? 1 : 0;
         printf("[GRAB] %s%s, proceed to align\r\n",
                (lable & OBJ_RIPE) ? "ripe" : "",
-               (lable & OBJ_GOOFF) ? "bad" : "");
+               g_is_bad ? "bad" : "");
     } else {
         /* 超时：可能 K230 忙，重试一次后继续 */
         printf("[GRAB] TYPE timeout, proceed anyway\r\n");
@@ -667,7 +700,8 @@ void GrabACTask(void* param)
         case G_IDLE:           GrabIdle();          break;
         case G_DECIDE:         GrabDecide();        break;
         case G_DETECT_MOVE:    GrabDetectMove();    break;
-        case G_DETECT_DESCEND: GrabDetectDescend(); break;
+        case G_DETECT_DESCEND:   GrabDetectDescend();   break;
+        case G_DETECT_DESCEND_C: GrabDetectDescendC();  break;
         case G_GET_TYPE:      GrabGetType();       break;
         case G_DETECT_LOOK:    GrabDetectLook();    break;
         case G_GRAB_WAIT:      GrabWait();          break;

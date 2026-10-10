@@ -58,7 +58,7 @@ void ArmFKInit(void)
     // LinkParentChild(dummpy_link1, e_camera);
 
     // 设置 DH 参数
-    ModefiedDHParam dh = (ModefiedDHParam){0, 0, 0.1570f, 0};   // base 是坐标原点 (0,0,0)
+    ModefiedDHParam dh = (ModefiedDHParam){0, 0, 0.1420f, 0};   // base 是坐标原点 (0,0,0)
     SetDHParams(base, dh);
     dh = (ModefiedDHParam){0, 0, 0.058f, 0};   //dh顺序 连杆长度a,连杆扭角alpha,连杆偏距d,关节角theta 
     SetDHParams(j1, dh);
@@ -184,7 +184,7 @@ int ArmIK(float x, float y, float z, float pitch,
     const float L_tool = 0.16076f;        // 工具长度（J4轴心→末端）
     const float offset_L = 0.209874f;      // L型拐角偏置角
     const float offset_tool = 0.480234f;   // 工具安装偏置角
-    const float SHOULDER_Z = 0.215f;       // 肩关节在 base 坐标系中的 Z (j1.d)
+    const float SHOULDER_Z = 0.2f;       // 肩关节在 base 坐标系中的 Z (j1.d)
     const float PI = 3.1415926535f;
 
     // 将 base 坐标系下的 z 转换到肩关节坐标系

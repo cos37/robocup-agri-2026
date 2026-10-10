@@ -39,10 +39,14 @@ struct Position {
 #define _DEBUG_APP_C_1_ 1
 
 /* 只跑点+校准、不抓取：=1 时 A/C 区只导航到点位并做校准，跳过抓取（调轨迹用） */
-#define APP_RUN_POINT_NO_GRAB 1
+#define APP_RUN_POINT_NO_GRAB 0
 
 /* 单步调试：=1 时把导航/校准/抓取拆成一个个 step，shell 发 'step' 才推进下一步 */
 #define _DEBUG_STEP_ 1
+
+/* 跳过 A 区：=1 时开机直接从 C 区开始（不跑 A 区点位），调 C 区用。
+ * 跳过时会在 C 区入口补上 A 区的初始化（设初始坐标 / 复位抓取计数）。 */
+#define _NORUN_A 1
 
 #if _DEBUG_STEP_
 static SemaphoreHandle_t g_step_sem = NULL;
@@ -129,7 +133,11 @@ void CreateApplicationTask(void)
 
 void AppStart(void)
 {
+#if _NORUN_A
+    AppS = APPSTATE_C;   // 跳过 A 区，直接进 C
+#else
     AppS = APPSTATE_A;
+#endif
 }
 // 应用初始化
 void AppInit(void)
@@ -360,7 +368,11 @@ void AppC(void)
         
     case 0:
         // 跑到二维码观测点
-        //Robot_PosSet(0.20f, -0.51f);
+#if _NORUN_A
+        /* 跳过 A 区时补上 A 的初始化：设初始坐标、复位抓取计数 */
+        Robot_PosSet(0.20f, -0.51f);
+        GrabResetCount();
+#endif
         NavigationResetNotify();
         GrabResetNotify();
         DebugStepWait("C nav QR");
@@ -512,12 +524,12 @@ void AppC(void)
             DebugStepWait("C grab");
             float grab_y;
             if (fruit_id <= 4) {
-                grab_y = 0.20f;                     // 往左
+                grab_y = 0.3f;                     // 往左
             } else if (fruit_id >= 9) {
-                grab_y = -0.20f;                    // 往右
+                grab_y = -0.3f;                    // 往右
             } else {
                 // 中间果实：下侧 y=-3.1857 往左，上侧 y=-2.4857 往右。
-                grab_y = (w->y < -2.8f) ? 0.20f : -0.20f;
+                grab_y = (w->y < -2.8f) ? 0.3f : -0.3f;
             }
             struct GrabReq_t req = {0.0f, grab_y, 1, fruit_types[k]};
             xQueueSend(grab_ac_req, &req, pdMS_TO_TICKS(1));
