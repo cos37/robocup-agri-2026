@@ -270,3 +270,20 @@ void PortSetJointAngle(float j1_,float j2_,float j3_,float j4_)
     j3->aim = j3_;
     j4->aim = j4_;
 }
+
+void PortArmDisable(void)
+{
+    Emm42_Motor_SetEnable(&a1, 0);
+    Emm42_Motor_SetEnable(&a2, 0);
+    Emm42_Motor_SetEnable(&a3, 0);
+    Emm42_Motor_SetEnable(&a4, 0);
+}
+
+void PortArmEnable(void)
+{
+    Emm42_Motor_SetEnable(&a1, 1);
+    Emm42_Motor_SetEnable(&a2, 1);
+    Emm42_Motor_SetEnable(&a3, 1);
+    Emm42_Motor_SetEnable(&a4, 1);
+}
+

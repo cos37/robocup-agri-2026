@@ -42,4 +42,6 @@ void ArmPortInit(void);
 void ARMMotorAngleReq(void);
 uint32_t GetTick_ms(void);
 void PortSetJointAngle(float j1_,float j2_,float j3_,float j4_);
+void PortArmDisable(void);
+void PortArmEnable(void);
 #endif

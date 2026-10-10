@@ -367,6 +367,33 @@ int PrintMartix(int argc, char* argv[])
     return 0;
 }
 
+int ArmContor(int argc, char* argv[])
+{
+    if (argc < 2) {
+        printf("Usage: arm_contor <enable|disable>\r\n");
+        return -1;
+    }
+
+    if (strcmp(argv[1], "enable") == 0) {
+        PortArmEnable();
+        printf("arm enabled\r\n");
+    } else if (strcmp(argv[1], "disable") == 0) {
+        PortArmDisable();
+        printf("arm disabled\r\n");
+    } else {
+        printf("invalid argument: %s\r\n", argv[1]);
+        return -1;
+    }
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),  // 类型选 MAIN
+    arm_contor,                                                           // 终端敲的命令名
+    ArmContor,                                             // 对应的 C 函数
+    "navigation to aim point "                                   // 帮助描述
+);
+
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
                  pos, GetCurrentPos, "Show current position");
 
