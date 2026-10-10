@@ -1073,6 +1073,50 @@ SHELL_EXPORT_CMD(
     "debug: trigger one GrabAC grab and block until done: grabac <x> <y> [dec] [type] [mature]"
 );
 
+/* ================================================================
+ * 调试辅助：查看/修改抓取半径 dy 修正增益（半径 = g_l_xy + gain*dy）
+ * ================================================================ */
+int RadiusGainCmd(int argc, char *argv[])
+{
+    if (argc < 2) {
+        printf("radius_gain = %.5f m/px\r\n", (double)g_radius_dy_gain);
+        printf("Usage: radius_gain <value>   (C区 dy→半径斜率, 默认约 0.00103)\r\n");
+        return 0;
+    }
+    g_radius_dy_gain = (float)atof(argv[1]);
+    printf("radius_gain set to %.5f m/px\r\n", (double)g_radius_dy_gain);
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    radius_gain,
+    RadiusGainCmd,
+    "debug: get/set C-zone dy->radius slope (m/px), radius = 0.45 - gain*(dy+1)"
+);
+
+/* ================================================================
+ * 调试辅助：强制本次抓取按坏果处理（走移除流程）
+ * ================================================================ */
+int ForceBadCmd(int argc, char *argv[])
+{
+    if (argc < 2) {
+        printf("force_bad = %u\r\n", g_force_bad);
+        printf("Usage: force_bad <0|1>   (1=强制本次抓取走坏果移除流程)\r\n");
+        return 0;
+    }
+    g_force_bad = (uint8_t)atoi(argv[1]);
+    printf("force_bad set to %u\r\n", g_force_bad);
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    force_bad,
+    ForceBadCmd,
+    "debug: force next grab to be treated as bad fruit (removal flow)"
+);
+
 int MotSyncCmd(int argc, char *argv[])
 {
     /* 无参数：打印用法 */

@@ -219,8 +219,8 @@ void K230ListenAndSendTask(void* parm)
             {
             case K230_GET_DXDY:
                 position.type = 2;
-                position.pixel[0] = raw_message.k230pack.position.pixel[0];
-                position.pixel[1] = raw_message.k230pack.position.pixel[1];
+                position.pixel[0] = -raw_message.k230pack.position.pixel[0];
+                position.pixel[1] = -raw_message.k230pack.position.pixel[1];
                 xQueueSend(arm_target_queue,&position,pdMS_TO_TICKS(1));
                 #ifdef DEBUG_K230
                 printf("dxdy: %d,%d\r\n",position.pixel[0],position.pixel[1]);

@@ -12,18 +12,22 @@
 /* ===== 常量配置 ===== */
 #define DETECT_Z       0.20f    // 观察高度 (base 系)
 #define TEMP_Z         0.25f    // 临时高度 (base 系)
-#define GRAB_Z        0.03f    // 抓取高度
+#define GRAB_Z        0.035f    // 抓取高度
 #define RELEASE_Z      0.2f    // 释放高度
 #define DETECT_PITCH     1.0472f  // A区观察姿态 (60°)
 #define DETECT_PITCH_C   0.3732f  // C区观察姿态 (23°)
 #define GRAB_RADIUS_A    0.42f    // A区抓取半径 (m)
 #define GRAB_RADIUS_C    0.37f    // C区抓取半径 (m)
-#define DETECT_Z_C     0.05f    // C区最终观察高度 (base 系)，低于 A 区
+#define DETECT_Z_C     0.03f    // C区最终观察高度 (base 系)，低于 A 区
 #define RELEASE_PITCH  1.0472f  // 释放姿态 (60°)     
 #define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
 #define SAFE_Z         0.22f    // 安全高度
 #define PIXEL_THRESH   100      // X方向像素对准阈值
+#define RADIUS_MIN      0.30f   // 抓取半径下限 (m)，距离不能小于 0.3
+#define RADIUS_MAX      0.45f   // 抓取半径上限 (m)
+#define RADIUS_DY_FAR   (-100.0f) // C区 dy 最远参考点，对应 RADIUS_MAX
+#define RADIUS_DY_NEAR  -1.0f  // C区 dy 最近参考点，对应 RADIUS_MIN
 #define BAD_RELEASE_ROT 0.5236f // 坏果移除：J0 在释放位基础上旋转 30° (rad)
 
 /* ===== 状态机 ===== */
@@ -42,8 +46,10 @@ enum GrabState_e {
     G_RELEASE_MOVE,      // 移动到释放点
     G_RELEASE_WAIT,      // 等待到达
     G_RELEASE_OPEN,      // 张开夹爪
-    G_BAD_RELEASE_ROTATE, // 坏果：J0 旋转 +30° 移除
-    G_BAD_RELEASE_OPEN,   // 坏果：旋转到位后释放
+    G_BAD_RELEASE_ROTATE, // 坏果：抓取后不抬升，先旋转 J0 移除
+    G_BAD_RELEASE_OPEN,   // 坏果：旋转稳定后释放爪子
+    G_BAD_LIFT_WAIT,      // 坏果：释放后抬升
+    G_LIFT_HOME,          // 跳过抓取：先抬升到安全高度，再回安全位
     G_DONE,              // 本次抓取完成（移动回安全位）
     G_VOICE_WAIT,        // 等待播报完成
 };
@@ -69,6 +75,8 @@ static uint32_t g_voice_wait_enter = 0; // 进入 G_VOICE_WAIT 的时刻(ms)
 static uint8_t  g_swing_step = 0;       // 无目标时 J0 摆动步数（0=未开始）
 static float    g_j0_swing_ref = 0.0f;  // 进入摆动时的 J0 参考角
 static uint8_t  g_is_bad = 0;           // 1=本次抓到坏果，释放时旋转 J0 移除
+uint8_t g_force_bad = 0;                // 调试：=1 强制本次按坏果处理（走移除流程），shell `force_bad` 可改
+float g_radius_dy_gain = (RADIUS_MAX - RADIUS_MIN) / (RADIUS_DY_NEAR - RADIUS_DY_FAR); // C区 dy→半径斜率 (m/px)，shell `radius_gain` 可改
 /* 按水果种类分别计数（A区+C区 累加）。下标 = FRUIT code - FRUIT_APPLE：
  * 0=苹果 1=梨 2=南瓜 3=辣椒 4=西红柿 5=洋葱 */
 static uint8_t  g_fruit_count[6] = {0};
@@ -109,6 +117,9 @@ static inline void ArmReqThen(enum GrabState_e next,
     }
     g_state = next;
 }
+
+/* 跳过抓取：先抬升再回安全位（定义在下方，GrabGetType 之前用到，需前置声明） */
+static void GrabSkipLift(void);
 
 /* ===== 各阶段实现 ===== */
 
@@ -319,8 +330,7 @@ static void GrabGetType(void)
                 printf("[GRAB] no target after %d swings, give up\r\n",
                        SWING_MAX_STEPS);
                 g_swing_step = 0;
-                ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
-                           STRATEGY_NONE_STRATEGY);
+                GrabSkipLift();
                 return;
             }
 
@@ -351,20 +361,19 @@ static void GrabGetType(void)
         /* 未成熟 (0x00)：不抓，移到安全位，等播报完成 */
         if (!(lable & OBJ_RIPE) && !(lable & OBJ_GOOFF)) {
             printf("[GRAB] immature (lable=0x00), skip\r\n");
-            ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
-                       STRATEGY_NONE_STRATEGY);
+            GrabSkipLift();
             return;
         }
 
         /* 坏果 (OBJ_GOOFF)：该标签会同时出现在成熟和未成熟果实上，一旦出现必须去除，
          * 所以先判定坏果并放行，不受 mature_only 限制。 */
         g_is_bad = (lable & OBJ_GOOFF) ? 1 : 0;
+        if (g_force_bad) g_is_bad = 1;   // 调试：强制按坏果处理
 
         /* mature_only=1：只抓成熟(ripe)；坏果已优先放行，仅对非坏果生效 */
         if (!g_is_bad && g_mature_only && !(lable & OBJ_RIPE)) {
             printf("[GRAB] mature_only, not ripe (lable=0x%02X), skip\r\n", lable);
-            ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
-                       STRATEGY_NONE_STRATEGY);
+            GrabSkipLift();
             return;
         }
 
@@ -386,8 +395,7 @@ static void GrabGetType(void)
         if (detected != g_fruit_type) {
             printf("[GRAB] wrong type: detected=%d expected=%d, skip\r\n",
                    detected, g_fruit_type);
-            ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
-                       STRATEGY_NONE_STRATEGY);
+            GrabSkipLift();
             return;
         }
         printf("[GRAB] type match: detected=%d expected=%d\r\n",
@@ -420,8 +428,7 @@ static void GrabDetectLook(void)
         g_vision_retry++;
         if (g_vision_retry >= VISION_RETRY_MAX) {
             printf("[GRAB] vision timeout ×%d, give up\r\n", VISION_RETRY_MAX);
-            ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
-                       STRATEGY_NONE_STRATEGY);
+            GrabSkipLift();
             return;
         }
         printf("[GRAB] waiting K230... %d\r\n", g_vision_retry);
@@ -450,8 +457,7 @@ static void GrabDetectLook(void)
             if (g_pitch_adj_step >= PITCH_ADJ_MAX) {
                 printf("[GRAB] no detect after %d pitch steps, give up\r\n",
                        PITCH_ADJ_MAX);
-                ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f,
-                           STRATEGY_NONE_STRATEGY);
+                GrabSkipLift();
                 return;
             }
 
@@ -482,11 +488,19 @@ static void GrabDetectLook(void)
     // X方向对准 → 抓取
     if (abs(dx) < PIXEL_THRESH && dx != 0 && dy != 0) {
         float j1_ang = GetJoint(0)->read_angle();
-        float radius = CurGrabRadius();
+        // 用像素 dy 初判径向距离：C区 dy 直接映射到绝对半径（标定），两端饱和
+        float radius;
+        if (g_need_decision) {
+            radius = RADIUS_MAX - g_radius_dy_gain * ((float)dy - RADIUS_DY_FAR);
+        } else {
+            radius = CurGrabRadius();   // A区：固定抓取半径
+        }
+        if (radius < RADIUS_MIN) radius = RADIUS_MIN;
+        if (radius > RADIUS_MAX) radius = RADIUS_MAX;
         float tx = radius * cosf(j1_ang);
         float ty = radius * sinf(j1_ang);
-        printf("[GRAB] aligned, move to x=%.3f y=%.3f z=%.3f\r\n",
-               tx, ty, GRAB_Z);
+        printf("[GRAB] aligned, dy=%d radius=%.3f, move to x=%.3f y=%.3f z=%.3f\r\n",
+               dy, radius, tx, ty, GRAB_Z);
         g_grab_xy[0] = tx;
         g_grab_xy[1] = ty;
         ArmReqThen(G_GRAB_WAIT,
@@ -522,12 +536,19 @@ static void GrabWait(void)
             }
         }
         vTaskDelay(pdMS_TO_TICKS(400));
-        // 抓完直接用抓取目标坐标抬升，不依赖 FK
-        printf("[GRAB] grip done, lift from (%.3f,%.3f) to z=%.3f\r\n",
-               g_grab_xy[0], g_grab_xy[1], SAFE_Z);
-        ArmReqThen(G_GRAB_LIFT_WAIT,
-                   g_grab_xy[0], g_grab_xy[1], SAFE_Z, GRAB_PITCH,
-                   STRATEGY_NONE_STRATEGY);
+
+        if (g_is_bad) {
+            // 坏果：抓取后不抬升，先旋转底座甩到侧边，释放后再上升
+            printf("[GRAB] grip bad fruit, rotate base before lift\r\n");
+            g_state = G_BAD_RELEASE_ROTATE;
+        } else {
+            // 好果：抓完直接用抓取目标坐标抬升，不依赖 FK
+            printf("[GRAB] grip done, lift from (%.3f,%.3f) to z=%.3f\r\n",
+                   g_grab_xy[0], g_grab_xy[1], SAFE_Z);
+            ArmReqThen(G_GRAB_LIFT_WAIT,
+                       g_grab_xy[0], g_grab_xy[1], SAFE_Z, GRAB_PITCH,
+                       STRATEGY_NONE_STRATEGY);
+        }
     } else if (ArmGetError() != ARM_ERR_NONE) {
         printf("[GRAB] grab error: %d, retry %d/%d\r\n",
                ArmGetError(), g_grab_retry + 1, GRAB_MAX_RETRY);
@@ -567,26 +588,15 @@ static void GrabLiftWait(void)
 
 static void GrabReleaseMove(void)
 {
-    // 坏果走移除流程（旋转 J0），好果直接释放
-    enum GrabState_e next = g_is_bad ? G_BAD_RELEASE_ROTATE : G_RELEASE_WAIT;
-    ArmReqThen(next,
+    // 好果：移动到释放点后释放
+    ArmReqThen(G_RELEASE_WAIT,
                0.12f, 0.0f, RELEASE_Z, RELEASE_PITCH,
                STRATEGY_NONE_STRATEGY);
 }
 
 static void GrabBadReleaseRotate(void)
 {
-    // 先等机械臂移动到释放位
-    if (!IsArmFree()) {
-        if (ArmGetError() != ARM_ERR_NONE) {
-            printf("[GRAB] bad release move error: %d, skip to done\r\n", ArmGetError());
-            ArmClearError();
-            g_state = G_DONE;
-        }
-        return;
-    }
-
-    // 到达释放位：坏果按左右旋转 J0 30°（左边 +30°，右边 -30°），甩到同侧外沿
+    // 坏果：抓取后不抬升，直接在抓取位旋转底座 30°（左 +30° 右 -30°），甩到同侧外沿
     joint_t* j0 = GetJoint(0);
     float dir = (g_aim[1] >= 0.0f) ? 1.0f : -1.0f;   // y≥0 判为左边，否则右边
     float new_ang = j0->read_angle() + dir * BAD_RELEASE_ROT;
@@ -603,7 +613,22 @@ static void GrabBadReleaseOpen(void)
     vTaskDelay(pdMS_TO_TICKS(600));
     GrabOpen();
     vTaskDelay(pdMS_TO_TICKS(400));
-    g_state = G_DONE;   // 走正常 DONE 流程回安全位（J0 随笛卡尔移动旋回）
+    // 释放后再抬升（抬到抓取点正上方的安全高度）
+    printf("[GRAB] bad fruit released, lift to z=%.3f\r\n", SAFE_Z);
+    ArmReqThen(G_BAD_LIFT_WAIT,
+               g_grab_xy[0], g_grab_xy[1], SAFE_Z, GRAB_PITCH,
+               STRATEGY_NONE_STRATEGY);
+}
+
+static void GrabBadLiftWait(void)
+{
+    if (IsArmFree()) {
+        g_state = G_DONE;
+    } else if (ArmGetError() != ARM_ERR_NONE) {
+        printf("[GRAB] bad lift error: %d, skip to done\r\n", ArmGetError());
+        ArmClearError();
+        g_state = G_DONE;
+    }
 }
 
 static void GrabReleaseWait(void)
@@ -621,6 +646,26 @@ static void GrabReleaseWait(void)
         ArmClearError();
         GrabOpen();
         g_state = G_DONE;
+    }
+}
+
+/* 跳过本次抓取：先原地抬升到安全高度（保持当前观察姿态，只加 z），
+ * 到 G_LIFT_HOME 再横移回安全位，避免从低观察位直接复位导致碰撞。 */
+static void GrabSkipLift(void)
+{
+    ArmReqThen(G_LIFT_HOME, g_aim[0], g_aim[1], SAFE_Z, CurDetectPitch(),
+               STRATEGY_NONE_STRATEGY);
+}
+
+/* 抬升到位后，从安全高度横移回安全位 (0.25,0,0.2)，再等播报完成 */
+static void GrabLiftHome(void)
+{
+    if (IsArmFree()) {
+        ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f, STRATEGY_NONE_STRATEGY);
+    } else if (ArmGetError() != ARM_ERR_NONE) {
+        printf("[GRAB] lift_home arm error: %d, go home anyway\r\n", ArmGetError());
+        ArmClearError();
+        ArmReqThen(G_VOICE_WAIT, 0.25f, 0.0f, 0.2f, 0.0f, STRATEGY_NONE_STRATEGY);
     }
 }
 
@@ -710,6 +755,8 @@ void GrabACTask(void* param)
         case G_RELEASE_WAIT:   GrabReleaseWait();   break;
         case G_BAD_RELEASE_ROTATE: GrabBadReleaseRotate(); break;
         case G_BAD_RELEASE_OPEN:   GrabBadReleaseOpen();   break;
+        case G_BAD_LIFT_WAIT:      GrabBadLiftWait();      break;
+        case G_LIFT_HOME:          GrabLiftHome();        break;
         case G_DONE:           GrabDone();          break;
         case G_VOICE_WAIT:     GrabVoiceWait();     break;
         default:               g_state = G_IDLE;    break;

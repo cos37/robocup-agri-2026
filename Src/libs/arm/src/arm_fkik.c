@@ -380,6 +380,7 @@ int ArmMoveRel(float dx, float dy, float dz, ArmStrategy_t S)
 #define Q_MAX_SIZE     10
 #define JOINT_DIM      4
 #define ARM_MOVE_TIMEOUT_MS  5000   // 单段运动超时时间 (ms)
+#define MOVE_TIMEOUT_RETRY_MAX  3   // 超时后重发未完成关节的上限次数
 
 typedef struct ArmPoint
 {
@@ -905,8 +906,10 @@ void MovingNoInterpolation(void)
     static uint8_t complete_flag[4] = {0};
     static float gap_rad = 0.03f;
     static uint32_t segment_start_tick = 0;   // 当前段开始时刻，用于超时检测
+    static uint8_t timeout_retry = 0;         // 超时后重发未完成关节的次数
 
     if (first) {
+        timeout_retry = 0;
         QueueNode_t target_node;
         if (!Queue_Pop(&arm_path_queue, &target_node)) {
             first = true;   // 复位
@@ -928,9 +931,6 @@ void MovingNoInterpolation(void)
 
     // ---- 超时检测 ----
     if (GetTick_ms() - segment_start_tick > ARM_MOVE_TIMEOUT_MS) {
-        arm_error = ARM_ERR_TIMEOUT;
-        arm_state = ARM_STATE_ERROR;
-        first = true;
         printf("[ARM] move timeout\r\n");
         printf("  J1: cur=%.3f aim=%.3f ok=%d\r\n",
                j_group[0]->read_angle(), seg_aim[0], complete_flag[0]);
@@ -940,6 +940,23 @@ void MovingNoInterpolation(void)
                j_group[2]->read_angle(), seg_aim[2], complete_flag[2]);
         printf("  J4: cur=%.3f aim=%.3f ok=%d\r\n",
                j_group[3]->read_angle(), seg_aim[3], complete_flag[3]);
+
+        // 超过重发上限才判错误；否则重发未完成关节并重新计时
+        if (++timeout_retry > MOVE_TIMEOUT_RETRY_MAX) {
+            arm_error = ARM_ERR_TIMEOUT;
+            arm_state = ARM_STATE_ERROR;
+            first = true;
+            printf("[ARM] move timeout retry exhausted\r\n");
+            return;
+        }
+
+        for (uint8_t i = 0; i < 4; i++) {
+            if (!complete_flag[i]) {
+                printf("[ARM] re-send J%d -> %.3f\r\n", i + 1, (double)seg_aim[i]);
+                j_group[i]->write_angle(seg_aim[i]);
+            }
+        }
+        segment_start_tick = GetTick_ms();   // 重新计时
         return;
     }
 

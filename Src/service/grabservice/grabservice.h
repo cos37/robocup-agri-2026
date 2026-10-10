@@ -11,6 +11,10 @@
 
 /* ========================= A 区 ========================= */
 extern SemaphoreHandle_t g_grab_done_sem;
+/* 抓取半径 dy 修正增益 (m/px)，shell 命令 radius_gain 可运行时修改 */
+extern float g_radius_dy_gain;
+/* 调试：=1 强制本次抓取按坏果处理（走移除流程），shell 命令 force_bad 可运行时修改 */
+extern uint8_t g_force_bad;
 
 void CreateGrabACTask(UBaseType_t priority, UBaseType_t stack_size);
 /* 阻塞等待抓取完成，返回 true 表示收到完成信号，false 表示超时 */
