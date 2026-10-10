@@ -32,8 +32,7 @@ int ArmGetError(void);
 void ArmClearError(void);
 void ArmMatrixUpdate(void);
 
-void ArmDisable(void);
-void ArmEnable(void);
+
 
 /* 直接访问运动学树节点 */
 extern struct ArmTreeNode* base;
