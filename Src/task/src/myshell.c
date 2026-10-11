@@ -1193,6 +1193,37 @@ SHELL_EXPORT_CMD(
     "debug: get/set B-zone grab params (radius/high/low/pitch)"
 );
 
+/* ================================================================
+ * 调试辅助：底盘同侧两轮滑移检测的阈值与状态（现场标定用）
+ * ================================================================ */
+int ChassSlipCmd(int argc, char *argv[])
+{
+    if (argc < 2) {
+        printf("slip: thresh=%d left=%d right=%d\r\n",
+               (int)g_chass_slip_thresh, (int)g_chass_left_slip, (int)g_chass_right_slip);
+        printf("Usage: slip <thresh_pulse> | slip reset\r\n");
+        return 0;
+    }
+
+    if (strcmp(argv[1], "reset") == 0) {
+        g_chass_left_slip  = 0;
+        g_chass_right_slip = 0;
+        printf("slip: flags cleared\r\n");
+        return 0;
+    }
+
+    g_chass_slip_thresh = (int32_t)atoi(argv[1]);
+    printf("slip: thresh set to %d\r\n", (int)g_chass_slip_thresh);
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    slip,
+    ChassSlipCmd,
+    "debug: get/set chassis slip detect threshold, or reset slip flags"
+);
+
 int MotSyncCmd(int argc, char *argv[])
 {
     /* 无参数：打印用法 */

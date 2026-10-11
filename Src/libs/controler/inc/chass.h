@@ -57,6 +57,10 @@ int32_t Chass_RightPulse(void);
 int32_t Chass_LeftSpeed(void);
 int32_t Chass_RightSpeed(void);
 uint8_t Chass_PosFresh(void);
+/* 同侧两轮滑移检测：阈值（脉冲，shell 可改）与当前滑移标志 */
+extern int32_t g_chass_slip_thresh;
+extern uint8_t g_chass_left_slip;
+extern uint8_t g_chass_right_slip;
 void Chass_SetSpeed(float liner,float angler);
 void Chass_SetSpeedSync(int32_t left_rpm, int32_t right_rpm, uint8_t acc);
 void Chass_SyncTrigger(void);

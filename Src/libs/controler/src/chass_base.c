@@ -10,6 +10,48 @@ Emm42_Motor_t motor_right1;
 Emm42_Motor_t motor_left2;
 Emm42_Motor_t motor_right2;
 
+/* ==================== 同侧两轮滑移检测与修正 ==================== */
+/* 同侧两轮脉冲差阈值：超过则认为其中一轮打滑，触发修正。shell 命令 slip 可改 */
+int32_t g_chass_slip_thresh = 1000;
+/* 当前是否检测到滑移（左右各一，供 shell 查询） */
+uint8_t g_chass_left_slip  = 0;
+uint8_t g_chass_right_slip = 0;
+
+typedef struct {
+    int32_t fused;   /* 上一次融合后的脉冲数 */
+    uint8_t  init;   /* 是否已初始化 */
+} side_fuse_t;
+
+static side_fuse_t s_left_fuse  = {0, 0};
+static side_fuse_t s_right_fuse = {0, 0};
+
+/* 同侧两轮融合：正常取平均抵消随机误差；若两轮差距过大（打滑），取与上一次更连续的那一轮 */
+static int32_t chass_fuse_side(int32_t a, int32_t b, side_fuse_t *s, uint8_t *slip)
+{
+    if (!s->init) {
+        s->fused = (a + b) / 2;
+        s->init  = 1;
+        *slip = 0;
+        return s->fused;
+    }
+
+    int32_t diff = a - b;
+    if (diff < 0) diff = -diff;
+
+    if (diff <= g_chass_slip_thresh) {
+        *slip = 0;
+        s->fused = (a + b) / 2;
+        return s->fused;
+    }
+
+    /* 打滑：打滑的那一轮会相对上一时刻突然跳变，取更接近上一次融合值的一轮 */
+    *slip = 1;
+    int32_t da = a - s->fused; if (da < 0) da = -da;
+    int32_t db = b - s->fused; if (db < 0) db = -db;
+    s->fused = (da <= db) ? a : b;
+    return s->fused;
+}
+
 void Chass_BaseInit(void)
 {
     Emm42_Motor_Init(&motor_left1,&hcan1,2);
@@ -30,8 +72,8 @@ void Chass_SensorQuery(void)
 {
     Emm42_Motor_QueryPosition(&motor_left1);
     Emm42_Motor_QueryPosition(&motor_right1);
-    // Emm42_Motor_QueryPosition(&motor_left2);
-    // Emm42_Motor_QueryPosition(&motor_right2);
+    Emm42_Motor_QueryPosition(&motor_left2);
+    Emm42_Motor_QueryPosition(&motor_right2);
 
     // Emm42_Motor_QuerySpeed(&motor_left1);
     // Emm42_Motor_QuerySpeed(&motor_right1);
@@ -51,12 +93,14 @@ void Chass_Clear(void)
 
 int32_t Chass_LeftPulse(void)
 {
-    return motor_left1.real_position;
+    return chass_fuse_side(motor_left1.real_position, motor_left2.real_position,
+                           &s_left_fuse, &g_chass_left_slip);
 }
 
 int32_t Chass_RightPulse(void)
 {
-    return motor_right1.real_position;
+    return chass_fuse_side(motor_right1.real_position, motor_right2.real_position,
+                           &s_right_fuse, &g_chass_right_slip);
 }
 
 int32_t Chass_LeftSpeed(void)
@@ -69,10 +113,11 @@ int32_t Chass_RightSpeed(void)
     return motor_right1.real_speed;
 }
 
-/* 左右驱动轮是否都已收到本轮最新的位置回传（保证里程计读数同一时刻） */
+/* 四个驱动轮是否都已收到本轮最新的位置回传（保证里程计读数同一时刻） */
 uint8_t Chass_PosFresh(void)
 {
-    return motor_left1.pos_fresh && motor_right1.pos_fresh;
+    return motor_left1.pos_fresh && motor_right1.pos_fresh
+        && motor_left2.pos_fresh && motor_right2.pos_fresh;
 }
 
 int8_t sign_to_binary(int32_t x) {
