@@ -92,7 +92,8 @@ void J3Write(float j)
 
 void J4Write(float j)
 {
-    float angle = j / m4->reduce;
+    /* 编码器零点对应关节角 -90°，写回时加回偏置再折算到电机角 */
+    float angle = (j + PI / 2.0f) / m4->reduce;
     j4->aim = j;
     m4->set_angle(angle,m4);
 }
@@ -115,7 +116,8 @@ float J3Read(void)
 
 float J4Read(void)
 {
-    return m4->get_angle(m4)*m4->reduce;
+    /* 编码器零点 = 关节角 -90°，读回时减去该偏置 */
+    return m4->get_angle(m4)*m4->reduce - PI / 2.0f;
 }
 
 
