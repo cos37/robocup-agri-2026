@@ -27,6 +27,12 @@ uint8_t GrabGetCount(uint8_t fruit_code);
 void GrabResetCount(void);
 
 /* ========================= B 区 ========================= */
+/* B区抓取半径/层高/姿态，shell 命令 b_grab 可运行时修改（现场标定） */
+extern float g_b_grab_radius;
+extern float g_b_layer_high;
+extern float g_b_layer_low;
+extern float g_b_grab_pitch;
+
 void CreateGrabBTask(UBaseType_t priority, UBaseType_t stack_size);
 /* 阻塞等待抓取（观测+播报）完成，返回 true 表示收到完成信号，false 表示超时 */
 bool GrabBNotifyWait(uint32_t timeout_ms);

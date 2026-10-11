@@ -1117,6 +1117,82 @@ SHELL_EXPORT_CMD(
     "debug: force next grab to be treated as bad fruit (removal flow)"
 );
 
+/* ================================================================
+ * 调试辅助：在 shell 直接触发一次 GrabB 抓取，并阻塞等待完成
+ * ================================================================ */
+int GrabBCmd(int argc, char *argv[])
+{
+    if (argc < 2) {
+        printf("Usage: grabb <dir>   (dir: 1/-1，统一观测位下暂不使用)\r\n");
+        return -1;
+    }
+
+    int8_t dir = (atoi(argv[1]) >= 0) ? 1 : -1;
+    struct GrabBReq_t req = {.dir = dir, .fruit_type = 0};
+
+    /* 清掉可能残留的完成信号，避免把上次的完成当成这次的 */
+    GrabBResetNotify();
+
+    if (xQueueSend(grab_b_req, &req, pdMS_TO_TICKS(1)) != pdTRUE) {
+        printf("grabb: grab_b queue full (GrabB busy?)\r\n");
+        return -1;
+    }
+    printf("grabb: dir=%d -> waiting...\r\n", dir);
+
+    /* 阻塞等抓取完成，超时 30s */
+    if (GrabBNotifyWait(30000)) {
+        printf("grabb: done\r\n");
+        return 0;
+    }
+    printf("grabb: timeout\r\n");
+    return -1;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    grabb,
+    GrabBCmd,
+    "debug: trigger one GrabB observe+decide+grab+place cycle, block until done"
+);
+
+/* ================================================================
+ * 调试辅助：查看/修改 B 区抓取半径/高度/姿态（现场标定用）
+ * ================================================================ */
+int BGrabParamCmd(int argc, char *argv[])
+{
+    if (argc < 2) {
+        printf("b_grab: radius=%.3f high=%.3f low=%.3f pitch=%.3f\r\n",
+               (double)g_b_grab_radius, (double)g_b_layer_high,
+               (double)g_b_layer_low, (double)g_b_grab_pitch);
+        printf("Usage: b_grab <radius|high|low|pitch> <value>\r\n");
+        return 0;
+    }
+
+    if (argc < 3) {
+        printf("Usage: b_grab <radius|high|low|pitch> <value>\r\n");
+        return -1;
+    }
+
+    float v = (float)atof(argv[2]);
+    if (strcmp(argv[1], "radius") == 0)      { g_b_grab_radius = v; }
+    else if (strcmp(argv[1], "high") == 0)   { g_b_layer_high = v; }
+    else if (strcmp(argv[1], "low") == 0)    { g_b_layer_low = v; }
+    else if (strcmp(argv[1], "pitch") == 0)  { g_b_grab_pitch = v; }
+    else {
+        printf("b_grab: unknown key '%s'\r\n", argv[1]);
+        return -1;
+    }
+    printf("b_grab: %s set to %.3f\r\n", argv[1], (double)v);
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    b_grab,
+    BGrabParamCmd,
+    "debug: get/set B-zone grab params (radius/high/low/pitch)"
+);
+
 int MotSyncCmd(int argc, char *argv[])
 {
     /* 无参数：打印用法 */
