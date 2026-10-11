@@ -61,10 +61,10 @@ void NavSimpefyInit(void)
         AddNavListItemTail(&head, p);
     }
 
-    /* 上侧两个点 (2.45, -1.90) → (2.45, -2.61) */
+    /* 右侧转角：(2.85, -2.4437) → (2.85, -3.1937) */
     for (int i = 0; i < 2; i++) {
         p = &UpPoint[i];
-        p->x = 2.55f;
+        p->x = 2.85f;
         p->y = -2.4437f - i * 0.75f;
         AddNavListItemTail(&head, p);
     }

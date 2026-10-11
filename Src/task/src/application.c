@@ -164,8 +164,8 @@ void AppInit(void)
     pC[2] = POSITION(0.95f, -1.9437f,  0.0f);
     pC[3] = POSITION(1.45f, -1.9437f, 0.0f);
     pC[4] = POSITION(1.95f, -1.9437f,  0.0f);
-    pC[5] = POSITION(2.45f, -1.9437f,  0.0f);
-    pC[6] = POSITION(2.45f, -2.6537f,  -3.14f);
+    pC[5] = POSITION(2.85f, -1.9437f,  0.0f);
+    pC[6] = POSITION(2.85f, -2.6537f,  -3.14f);
     pC[7] = POSITION(1.95f, -2.6537f,  -3.14f);
     pC[8] = POSITION(1.45f, -2.6537f,  -3.14f);
     pC[9] = POSITION(0.95f, -2.6537f,  -3.14f);
@@ -546,7 +546,7 @@ void AppC(void)
         {
             struct NavListItem* up = NavGetUpPoint1();
             DebugStepWait("C nav up");
-            Navigation_Req(up->x + 0.08f, up->y, -PI / 2.0f);
+            Navigation_Req(up->x, up->y, -PI / 2.0f); // 播报点与右下转角共用 x=2.85
             if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
                 printf("[APP] C up nav timeout\r\n");
             }
