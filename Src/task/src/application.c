@@ -42,11 +42,11 @@ struct Position {
 #define APP_RUN_POINT_NO_GRAB 0
 
 /* 单步调试：=1 时把导航/校准/抓取拆成一个个 step，shell 发 'step' 才推进下一步 */
-#define _DEBUG_STEP_ 1
+#define _DEBUG_STEP_ 0
 
 /* 跳过 A 区：=1 时开机直接从 C 区开始（不跑 A 区点位），调 C 区用。
  * 跳过时会在 C 区入口补上 A 区的初始化（设初始坐标 / 复位抓取计数）。 */
-#define _NORUN_A 1
+#define _NORUN_A 0
 
 #if _DEBUG_STEP_
 static SemaphoreHandle_t g_step_sem = NULL;
@@ -164,13 +164,13 @@ void AppInit(void)
     pC[2] = POSITION(0.95f, -1.9437f,  0.0f);
     pC[3] = POSITION(1.45f, -1.9437f, 0.0f);
     pC[4] = POSITION(1.95f, -1.9437f,  0.0f);
-    pC[5] = POSITION(2.85f, -1.9437f,  0.0f);
-    pC[6] = POSITION(2.85f, -2.6537f,  -3.14f);
+    pC[5] = POSITION(2.60f, -1.9437f,  0.0f);
+    pC[6] = POSITION(2.60f, -2.6537f,  -3.14f);
     pC[7] = POSITION(1.95f, -2.6537f,  -3.14f);
     pC[8] = POSITION(1.45f, -2.6537f,  -3.14f);
     pC[9] = POSITION(0.95f, -2.6537f,  -3.14f);
     pC[10] = POSITION(0.45f, -2.6537f, -3.14f);
-    pC[11] = POSITION(0.3f, -3.15f, -PI);
+    pC[11] = POSITION(0.22f, -3.15f, -PI);
 
     NavSimpefyInit();   // 初始化 C 区导航链表（环形链表 + 当前节点）
 #if _DEBUG_STEP_
@@ -546,7 +546,7 @@ void AppC(void)
         {
             struct NavListItem* up = NavGetUpPoint1();
             DebugStepWait("C nav up");
-            Navigation_Req(up->x, up->y, -PI / 2.0f); // 播报点与右下转角共用 x=2.85
+            Navigation_Req(up->x + 0.04f, up->y, -PI / 2.0f); // 最终播报停车点 x=2.64，转角仍为2.60
             if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
                 printf("[APP] C up nav timeout\r\n");
             }
