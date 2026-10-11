@@ -49,7 +49,7 @@ void NavSimpefyInit(void)
     CreateNavListItemStatic(&head);
 
     /* 第一个点 TEMP */
-    TempNode.x = 0.22f;  // 二维码同列过渡点：x 减少 8 cm
+    TempNode.x = 0.34f;  // 与二维码停车点同列
     TempNode.y = -2.4437f;  // C route Y -4.37 cm; QR point unchanged
     AddNavListItemTail(&head, &TempNode);
 
@@ -78,7 +78,7 @@ void NavSimpefyInit(void)
     }
 
     /* QR 点：扫二维码时朝向 -pi/2，其余路点统一朝向 0.0f */
-    QR_Point.x = 0.22f;
+    QR_Point.x = 0.34f;
     QR_Point.y = -3.15f;  // Match the actual QR parking target in application.c
     QR_Point.yaw = -PI / 2.0f;
     AddNavListItemTail(&head, &QR_Point);
