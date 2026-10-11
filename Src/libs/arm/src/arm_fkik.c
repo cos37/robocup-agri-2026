@@ -379,7 +379,7 @@ int ArmMoveRel(float dx, float dy, float dz, ArmStrategy_t S)
  */
 #define Q_MAX_SIZE     10
 #define JOINT_DIM      4
-#define ARM_MOVE_TIMEOUT_MS  5000   // 单段运动超时时间 (ms)
+#define ARM_MOVE_TIMEOUT_MS  1000   // 单段运动超时时间 (ms)
 #define MOVE_TIMEOUT_RETRY_MAX  3   // 超时后重发未完成关节的上限次数
 
 typedef struct ArmPoint
