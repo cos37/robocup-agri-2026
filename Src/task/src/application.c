@@ -48,6 +48,8 @@ struct Position {
  * 跳过时会在 C 区入口补上 A 区的初始化（设初始坐标 / 复位抓取计数）。 */
 #define _NORUN_A 0
 
+#define _NORUN_B 0
+
 #if _DEBUG_STEP_
 static SemaphoreHandle_t g_step_sem = NULL;
 
@@ -113,9 +115,14 @@ void GrabALeftRight(struct Position p,int l_r)
 enum AppState AppS = APPSTATE_IDLE;
 struct Position pA[5];
 struct Position pB[8];
+struct Position pBLeft[4];
+struct Position pBRight[4];
 struct Position pBT;
+struct Position pBQR;
 // struct Position pA2B;
 struct Position pC[12];
+
+static uint32_t run_start_tick = 0;
 
 // 函数声明（若需要）
 void AppHandler(void* parameters);
@@ -138,6 +145,7 @@ void AppStart(void)
 #else
     AppS = APPSTATE_A;
 #endif
+    run_start_tick = HAL_GetTick();
 }
 // 应用初始化
 void AppInit(void)
@@ -148,8 +156,10 @@ void AppInit(void)
     pA[3] = POSITION(2.48f, -0.52f, 0.0f);
     pA[4] = POSITION(0.3f, -0.52f, 0.0f);
 
-    pBT = POSITION(0.3f, -1.5f, 0.0f);
+    pBT = POSITION(0.3f, -1.5f, -PI/2);
     
+    pBQR = POSITION(2.7f, -1.5f, 0.0f);
+
     pB[0] = POSITION(0.65f, -1.5f, 0.0f);
     pB[1] = POSITION(0.98f, -1.5f, 0.0f);
     pB[2] = POSITION(1.15f, -1.5f, 0.0f);
@@ -158,6 +168,16 @@ void AppInit(void)
     pB[5] = POSITION(1.98f, -1.5f, 0.0f);
     pB[6] = POSITION(2.15f, -1.5f, 0.0f);
     pB[7] = POSITION(2.48f, -1.5f, 0.0f);
+
+    pBLeft[0] = POSITION(2.5f, -1.5f, 0.0f);
+    pBLeft[1] = POSITION(2.0f, -1.5f, 0.0f);
+    pBLeft[2] = POSITION(1.5f, -1.5f, 0.0f);
+    pBLeft[3] = POSITION(1.0f, -1.5f, 0.0f);
+
+    pBRight[0] = POSITION(2.2f, -1.5f, 0.0f);
+    pBRight[1] = POSITION(1.7f, -1.5f, 0.0f);
+    pBRight[2] = POSITION(1.2f, -1.5f, 0.0f);
+    pBRight[3] = POSITION(0.7f, -1.5f, 0.0f);
 
     pC[0] = POSITION(0.0f, -1.9437f, 0.0f);
     pC[1] = POSITION(0.45f, -1.9437f,  0.0f);
@@ -170,7 +190,7 @@ void AppInit(void)
     pC[8] = POSITION(1.45f, -2.6537f,  -3.14f);
     pC[9] = POSITION(0.95f, -2.6537f,  -3.14f);
     pC[10] = POSITION(0.45f, -2.6537f, -3.14f);
-    pC[11] = POSITION(0.34f, -3.15f, -PI);
+    pC[11] = POSITION(0.34f, -3.15f, -PI/2);
 
     NavSimpefyInit();   // 初始化 C 区导航链表（环形链表 + 当前节点）
 #if _DEBUG_STEP_
@@ -217,7 +237,7 @@ void AppA(void)
     case 0:
         /* 起始区：不校准，直接把初始坐标设为 (0.2, -0.51) */
         Voice_Play(VOICE_CLIP_TEAMINFOR);
-        Robot_PosSet(0.20f, -0.51f);
+        Robot_PosSet(0.198f, -0.51f);
         vTaskDelay(pdMS_TO_TICKS(100));
 
         /* 复位可能残留的完成信号（上次运行超时中止后遗留） */
@@ -269,7 +289,11 @@ void AppA(void)
             return;
         }
         A_s = 0 ;
+#if _NORUN_B
         AppS = APPSTATE_C;
+#else
+        AppS = APPSTATE_B;
+#endif
         break;
     default:
         break;
@@ -309,32 +333,125 @@ void AppB(void)
         break;
 
     case 2:
-        /* 遍历 8 个点（PB0~PB7）：每个点抓一次，PB0 右、PB1 左、…交替 */
-        for (int i = 0; i < 8; i++) {
-            DebugStepWait("B nav");
-            Navigation_Req(pB[i].x, pB[i].y, pB[i].yaw);
-            if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
-                printf("[APP] B nav timeout, abort\r\n");
-                AppS = APPSTATE_IDLE;
-                APPBS = 0;
-                return;
-            }
 
-            /* 偶数点右(+1)，奇数点左(-1) */
-            DebugStepWait("B grab");
-            struct GrabBReq_t req = {.dir = (i % 2 == 0) ? 1 : -1, .fruit_type = 0};
-            xQueueSend(grab_b_req, &req, pdMS_TO_TICKS(1));
-            if (!GrabBNotifyWait(GRAB_TIMEOUT_MS)) {   // 阻塞等待播报完成
-                printf("[APP] B grab timeout, abort\r\n");
-                AppS = APPSTATE_IDLE;
-                APPBS = 0;
-                return;
-            }
+        //前往二维码B点
+        DebugStepWait("B nav QR");
+        Navigation_Req(pBQR.x, pBQR.y, pBQR.yaw);
+        if(!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
+            printf("[APP] B nav pBQR timeout, abort\r\n");
+            AppS = APPSTATE_IDLE;
+            APPBS = 0;
+            return;
         }
+        // /* 检测二维码（B区1~8）：结果暂存并打印，抓取由抓取任务按观测位自主判定 */
+        // DebugStepWait("B scan QR");
+        // {
+        //     static struct QRPositionMessage_t b_qr;
+        //     TickType_t qr_start = xTaskGetTickCount();
+        //     bool qr_ok = false;
+        //     while ((uint32_t)((xTaskGetTickCount() - qr_start) * portTICK_PERIOD_MS) < 10000) {
+        //         uint8_t cmd = K230_GET_QR;
+        //         xQueueSend(k230_cmd_tx_queue, &cmd, pdMS_TO_TICKS(20));
+        //         if (xQueueReceive(qr_position_queue, &b_qr, pdMS_TO_TICKS(20)) == pdTRUE
+        //             && b_qr.count > 0) {
+        //             qr_ok = true;
+        //             break;
+        //         }
+        //     }
+        //     if (!qr_ok) {
+        //         printf("[APP] B QR timeout, abort\r\n");
+        //         AppS = APPSTATE_IDLE;
+        //         APPBS = 0;
+        //         return;
+        //     }
+        //     printf("[APP] B QR: %d fruits:", b_qr.count);
+        //     for (uint8_t i = 0; i < b_qr.count; i++) {
+        //         printf(" %d(t=%d)", b_qr.positions[i], b_qr.types[i]);
+        //     }
+        //     printf("\r\n");
+        // }
         APPBS = 3;
         break;
 
     case 3:
+
+        for(uint8_t i = 0;i<4;i++)
+        {
+            //先跑左边的点
+            DebugStepWait("B nav left");
+            Navigation_Req(pBLeft[i].x, pBLeft[i].y, pBLeft[i].yaw);
+            if(!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
+                printf("[APP] B nav pBLeft timeout, abort\r\n");
+                AppS = APPSTATE_IDLE;
+                APPBS = 0;
+                return;
+            }
+
+            DebugStepWait("B grab left");
+#if !APP_RUN_POINT_NO_GRAB
+            {
+                struct GrabBReq_t req = {.dir = -1, .fruit_type = 0};
+                xQueueSend(grab_b_req, &req, pdMS_TO_TICKS(1));
+                if (!GrabBNotifyWait(GRAB_TIMEOUT_MS)) {
+                    printf("[APP] B grab left timeout, abort\r\n");
+                    AppS = APPSTATE_IDLE;
+                    APPBS = 0;
+                    return;
+                }
+            }
+#endif
+
+            //再跑右边的点
+            DebugStepWait("B nav right");
+            Navigation_Req(pBRight[i].x, pBRight[i].y, pBRight[i].yaw);
+            if(!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航
+                printf("[APP] B nav pBRight timeout, abort\r\n");
+                AppS = APPSTATE_IDLE;
+                APPBS = 0;
+                return;
+            }
+
+            DebugStepWait("B grab right");
+#if !APP_RUN_POINT_NO_GRAB
+            {
+                struct GrabBReq_t req = {.dir = 1, .fruit_type = 0};
+                xQueueSend(grab_b_req, &req, pdMS_TO_TICKS(1));
+                if (!GrabBNotifyWait(GRAB_TIMEOUT_MS)) {
+                    printf("[APP] B grab right timeout, abort\r\n");
+                    AppS = APPSTATE_IDLE;
+                    APPBS = 0;
+                    return;
+                }
+            }
+#endif
+        }
+
+        /* 遍历 8 个点（PB0~PB7）：每个点抓一次，PB0 右、PB1 左、…交替 */
+        // for (int i = 0; i < 8; i++) {
+        //     DebugStepWait("B nav");
+        //     Navigation_Req(pB[i].x, pB[i].y, pB[i].yaw);
+        //     if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
+        //         printf("[APP] B nav timeout, abort\r\n");
+        //         AppS = APPSTATE_IDLE;
+        //         APPBS = 0;
+        //         return;
+        //     }
+
+        //     /* 偶数点右(+1)，奇数点左(-1) */
+        //     DebugStepWait("B grab");
+        //     struct GrabBReq_t req = {.dir = (i % 2 == 0) ? 1 : -1, .fruit_type = 0};
+        //     xQueueSend(grab_b_req, &req, pdMS_TO_TICKS(1));
+        //     if (!GrabBNotifyWait(GRAB_TIMEOUT_MS)) {   // 阻塞等待播报完成
+        //         printf("[APP] B grab timeout, abort\r\n");
+        //         AppS = APPSTATE_IDLE;
+        //         APPBS = 0;
+        //         return;
+        //     }
+        // }
+        APPBS = 4;
+        break;
+
+    case 4:
         /* 抓完回 pBT，车头朝右 */
         DebugStepWait("B nav back pBT");
         Navigation_Req(pBT.x, pBT.y, -PI / 2.0f);
@@ -370,7 +487,7 @@ void AppC(void)
         // 跑到二维码观测点
 #if _NORUN_A
         /* 跳过 A 区时补上 A 的初始化：设初始坐标、复位抓取计数 */
-        Robot_PosSet(0.20f, -0.51f);
+        Robot_PosSet(0.198f, -0.51f);
         GrabResetCount();
 #endif
         NavigationResetNotify();
@@ -385,7 +502,7 @@ void AppC(void)
         }
         NavSetCurrent(NavGetQRPoint());   // 到达 QR 点，记为当前节点
         appCState = 1;
-#ifdef _DEBUG_APP_C_1_
+#if _DEBUG_APP_C_1_
         appCState = 3;   // 调试：直接跳过扫码，改用写死的点位/种类
 #endif
         break;
@@ -419,7 +536,7 @@ void AppC(void)
             appCState = 3;
             break;
         }
-#ifndef _DEBUG_APP_C_1_
+#if !_DEBUG_APP_C_1_
         // 累计 10s 仍扫不到，放弃这次行为
         if (elapsed_ms >= 10000) {
             AppS = APPSTATE_IDLE;
@@ -428,10 +545,7 @@ void AppC(void)
         }
 #endif
 
-#ifdef _DEBUG_APP_C_1_
-        //appCState = 3;
 
-#endif
         // 超时累计到 1s 后，每 1s 顺/逆时针转一下底座关节重新找角度
         if (elapsed_ms >= 1000 && (elapsed_ms - last_move_ms) >= 1000) {
             last_move_ms = elapsed_ms;
@@ -569,6 +683,7 @@ void AppC(void)
             }
         }
 
+        uint32_t run_tick = run_start_tick - HAL_GetTick();
         AppS = APPSTATE_IDLE;
         appCState = 0;
     }
