@@ -36,9 +36,7 @@ void Sensor_CollectTask(void* parameters)
     Robot_OdometryInit();
     ArmInit();
 
-    /* 上电后稍等，把手腕关节 J4 转回 0°（其编码器零点对应 -90°） */
-    vTaskDelay(pdMS_TO_TICKS(1000));
-    GetJoint(3)->write_angle(0.0f);
+
 
     for (;;)
     {

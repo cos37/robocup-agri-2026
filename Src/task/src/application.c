@@ -42,11 +42,11 @@ struct Position {
 #define APP_RUN_POINT_NO_GRAB 0
 
 /* 单步调试：=1 时把导航/校准/抓取拆成一个个 step，shell 发 'step' 才推进下一步 */
-#define _DEBUG_STEP_ 1
+#define _DEBUG_STEP_ 0
 
 /* 跳过 A 区：=1 时开机直接从 C 区开始（不跑 A 区点位），调 C 区用。
  * 跳过时会在 C 区入口补上 A 区的初始化（设初始坐标 / 复位抓取计数）。 */
-#define _NORUN_A 1
+#define _NORUN_A 0
 
 #if _DEBUG_STEP_
 static SemaphoreHandle_t g_step_sem = NULL;
