@@ -50,14 +50,14 @@ void NavSimpefyInit(void)
 
     /* 第一个点 TEMP */
     TempNode.x = 0.3f;
-    TempNode.y = -2.4857f;  // C route Y -8.57 cm; QR point unchanged
+    TempNode.y = -2.4437f;  // C route Y -4.37 cm; QR point unchanged
     AddNavListItemTail(&head, &TempNode);
 
     /* 左侧抓取节点 (x = 0.045, 0.545, 1.045, 1.545) */
     for (int i = 0; i < 4; i++) {
         p = &LeftGruop[i];
         p->x = 0.7f + 0.5f * i;
-        p->y = -2.4857f;
+        p->y = -2.4437f;
         AddNavListItemTail(&head, p);
     }
 
@@ -65,7 +65,7 @@ void NavSimpefyInit(void)
     for (int i = 0; i < 2; i++) {
         p = &UpPoint[i];
         p->x = 2.55f;
-        p->y = -2.4857f - i * 0.75f;
+        p->y = -2.4437f - i * 0.75f;
         AddNavListItemTail(&head, p);
     }
 
@@ -73,7 +73,7 @@ void NavSimpefyInit(void)
     for (int i = 0; i < 4; i++) {
         p = &rightGruop[i];
         p->x = 2.7f - 0.5f * (i + 1);
-        p->y = -3.1857f;
+        p->y = -3.1437f;
         AddNavListItemTail(&head, p);
     }
 
