@@ -36,7 +36,7 @@ struct Position {
 
 /* C区调试：=1 时扫到二维码后不加载二维码数据，改用写死的点位/种类（跳过视觉，方便调导航+抓取）。
  * 点位 {4,3,1,10,8,9,2,11}，种类 {辣椒,西红柿,南瓜,洋葱,辣椒,南瓜,洋葱,西红柿}。 */
-#define _DEBUG_APP_C_1_ 1
+#define _DEBUG_APP_C_1_ 0
 
 /* 只跑点+校准、不抓取：=1 时 A/C 区只导航到点位并做校准，跳过抓取（调轨迹用） */
 #define APP_RUN_POINT_NO_GRAB 0
@@ -164,13 +164,13 @@ void AppInit(void)
     pC[2] = POSITION(0.95f, -1.9437f,  0.0f);
     pC[3] = POSITION(1.45f, -1.9437f, 0.0f);
     pC[4] = POSITION(1.95f, -1.9437f,  0.0f);
-    pC[5] = POSITION(2.45f, -1.9437f,  0.0f);
-    pC[6] = POSITION(2.45f, -2.6537f,  -3.14f);
+    pC[5] = POSITION(2.60f, -1.9437f,  0.0f);
+    pC[6] = POSITION(2.60f, -2.6537f,  -3.14f);
     pC[7] = POSITION(1.95f, -2.6537f,  -3.14f);
     pC[8] = POSITION(1.45f, -2.6537f,  -3.14f);
     pC[9] = POSITION(0.95f, -2.6537f,  -3.14f);
     pC[10] = POSITION(0.45f, -2.6537f, -3.14f);
-    pC[11] = POSITION(0.3f, -3.15f, -PI);
+    pC[11] = POSITION(0.34f, -3.15f, -PI);
 
     NavSimpefyInit();   // 初始化 C 区导航链表（环形链表 + 当前节点）
 #if _DEBUG_STEP_
@@ -546,7 +546,7 @@ void AppC(void)
         {
             struct NavListItem* up = NavGetUpPoint1();
             DebugStepWait("C nav up");
-            Navigation_Req(up->x + 0.08f, up->y, -PI / 2.0f);
+            Navigation_Req(2.67f, up->y, -PI / 2.0f); // 最终播报停车点 x=2.75，转角仍为2.60
             if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
                 printf("[APP] C up nav timeout\r\n");
             }
