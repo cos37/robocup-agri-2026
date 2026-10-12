@@ -110,7 +110,7 @@ static void TofAutoISR(void)
 
 uint16_t TofGetAutoDistance(void)
 {
-    return auto_distance_value;
+    return auto_distance_value -43;//有固定距离偏差
 }
 
 static void TofRxISR(void)

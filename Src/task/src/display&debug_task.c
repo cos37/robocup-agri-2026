@@ -11,7 +11,9 @@
 #include "chass.h"
 #include "app_date.h"
 #include "oledhardware.h"
+#include "tof.h"
 #include <stdio.h>
+#include <string.h>
 
 
 
@@ -40,10 +42,31 @@ void DisplayDebugTask(void *parameters)
     (void)parameters;
 
     ssd1309_handle_t *oled = OledHW_GetHandle();
+    char line[24];
+    uint16_t tof;
 
-    /* 全亮：整屏所有像素点亮（128x64） */
+    /* 每 100ms 刷新一帧：清屏 + 画里程计/TOF 数据 + 整帧送出 */
     for (;;) {
-        ssd1309_gram_fill_rect(oled, 0, 0, 127, 63, 1);
+        ssd1309_gram_fill_rect(oled, 0, 0, 127, 63, 0);   /* 清帧缓冲（写黑） */
+
+        snprintf(line, sizeof(line), "X:%+.3f", g_robot_pos.x);
+        ssd1309_gram_write_string(oled, 0, 12, line, (uint16_t)strlen(line), 1, SSD1309_FONT_12);
+
+        snprintf(line, sizeof(line), "Y:%+.3f", g_robot_pos.y);
+        ssd1309_gram_write_string(oled, 0, 24, line, (uint16_t)strlen(line), 1, SSD1309_FONT_12);
+
+        snprintf(line, sizeof(line), "Yaw:%+.1f", g_robot_pos.yaw * 57.29578f);
+        ssd1309_gram_write_string(oled, 0, 36, line, (uint16_t)strlen(line), 1, SSD1309_FONT_12);
+
+        /* TOF 自动测距：0 = 尚无应答，0xFFFF = 超量程/无目标 */
+        tof = TofGetAutoDistance();
+        if (tof == 0 || tof == TOF_DISTANCE_INVALID) {
+            snprintf(line, sizeof(line), "TOF:--");
+        } else {
+            snprintf(line, sizeof(line), "TOF:%umm", (unsigned)tof);
+        }
+        ssd1309_gram_write_string(oled, 0, 48, line, (uint16_t)strlen(line), 1, SSD1309_FONT_12);
+
         OledHW_Refresh();
         vTaskDelay(pdMS_TO_TICKS(100));
     }

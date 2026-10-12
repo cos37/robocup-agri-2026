@@ -9,6 +9,7 @@
 #define PI 3.14159265f
 #define TWO_PI 6.2831853f
 #define EMM42_PULSE_PER_ROUND 65536.0f
+#define EMM42_MOVE_PER_PLUSE 3200.0f   //这里用在电机的位置控制模式里，3200脉冲一圈
 #define Wheel_R 0.047935f  // Wheel diameter: 95.87 mm; radius in meters
 #define Wheel_L 0.185
 typedef struct {
@@ -62,6 +63,7 @@ extern int32_t g_chass_slip_thresh;
 extern uint8_t g_chass_left_slip;
 extern uint8_t g_chass_right_slip;
 void Chass_SetSpeed(float liner,float angler);
+void ChassPositioMove(float distance);
 void Chass_SetSpeedSync(int32_t left_rpm, int32_t right_rpm, uint8_t acc);
 void Chass_SyncTrigger(void);
 uint8_t Navigation_Req(float aimX,float aimY,float yaw);

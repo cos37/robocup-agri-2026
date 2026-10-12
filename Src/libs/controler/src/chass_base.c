@@ -169,5 +169,26 @@ void Chass_SetSpeed(float liner,float angler)
     Chass_SyncTrigger();
 }
 
+/**
+ * @brief 底盘位置模式直行：用相对位置模式让四轮同时走完指定距离
+ * @param distance 移动距离（米，正值前进，负值后退）
+ */
+void ChassPositioMove(float distance)
+{
+    /* 方向与速度模式保持一致：前进（正 liner）时 dir=1 */
+    uint8_t dir = (distance >= 0.0f) ? 1 : 0;
+    float abs_dist = (distance >= 0.0f) ? distance : -distance;
+
+    /* 距离(m) -> 脉冲数：每圈 EMM42_MOVE_PER_PLUSE 脉冲 */
+    uint32_t pulses = (uint32_t)(abs_dist / (2 * PI * Wheel_R) * EMM42_MOVE_PER_PLUSE);
+
+    /* 四轮先用同步位置指令暂存，再统一触发，保证同时启动 */
+    Emm42_Motor_ControlPositionSy(&motor_left1,  dir, 200, 200, pulses, MOTOR_POS_REL);
+    Emm42_Motor_ControlPositionSy(&motor_left2,  dir, 200, 200, pulses, MOTOR_POS_REL);
+    Emm42_Motor_ControlPositionSy(&motor_right1, dir, 200, 200, pulses, MOTOR_POS_REL);
+    Emm42_Motor_ControlPositionSy(&motor_right2, dir, 200, 200, pulses, MOTOR_POS_REL);
+    Emm42_Motor_SyEnable(&motor_left1);
+}
+
 
 

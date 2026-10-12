@@ -233,6 +233,33 @@ int Emm42_Motor_ControlPosition(Emm42_Motor_t *motor, uint8_t dir, uint16_t spee
 }
 
 /**
+ * @brief  底盘专用：位置/角度控制的同步版本（多电机同步生效）
+ * @note   与 Emm42_Motor_ControlPosition 相同，仅把"立即生效"改为"同步生效"，
+ *         需配合 Emm42_Motor_SyEnable 触发
+ */
+int Emm42_Motor_ControlPositionSy(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed_rpm, uint8_t acc, uint32_t pulses, uint8_t pos_mode)
+{
+    uint8_t tx_buf[12];
+
+    tx_buf[0] = 0xFD;
+    tx_buf[1] = dir;
+    tx_buf[2] = (uint8_t)((speed_rpm >> 8) & 0xFF);
+    tx_buf[3] = (uint8_t)(speed_rpm & 0xFF);
+    tx_buf[4] = acc;
+    // 4字节脉冲数拆分
+    tx_buf[5] = (uint8_t)((pulses >> 24) & 0xFF);
+    tx_buf[6] = (uint8_t)((pulses >> 16) & 0xFF);
+    tx_buf[7] = (uint8_t)((pulses >> 8) & 0xFF);
+    tx_buf[8] = (uint8_t)(pulses & 0xFF);
+
+    tx_buf[9] = pos_mode; // 0x01相对位置，0x00绝对位置
+    tx_buf[10] = 0x01;    // 同步生效
+    tx_buf[11] = 0x6B;
+
+    return Emm42_CAN_Send(motor->hcan, motor->id, tx_buf, 12);
+}
+
+/**
  * @brief  机械臂专用：位置/角度控制模式
  */
 int Emm57_Motor_ControlPosition(Emm42_Motor_t *motor, uint8_t dir, uint16_t speed_rpm, uint32_t pulses, uint8_t pos_mode)
