@@ -710,14 +710,37 @@ SHELL_EXPORT_CMD(
     "read TOF distance: tof <id> [count] (mm)"
 );
 
+/* ================================================================
+ * AUTOTOF：读取自动测距结果（无需手动触发，直接读最新值）
+ * ================================================================ */
+int TofAutoCmd(int argc, char *argv[])
+{
+    int count = (argc >= 2) ? atoi(argv[1]) : 1;
+    if (count < 1 || count > 1000) count = 1;
+
+    for (int i = 0; i < count; i++) {
+        printf("auto tof[%d]: %d mm\r\n", i, TofGetAutoDistance());
+        if (count > 1) vTaskDelay(pdMS_TO_TICKS(200));
+    }
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    tofauto,
+    TofAutoCmd,
+    "read auto TOF distance (no trigger, AUTOTOF mode): tofauto [count]"
+);
+
 /* 调试：查看 TOF 串口到底收没收到字节 */
 int TofDbgCmd(int argc, char *argv[])
 {
     (void)argc;
     (void)argv;
 
-    printf("TOF rx bytes=%u, valid frames=%u\r\n",
-           (unsigned)g_tof_rx_byte_cnt, (unsigned)g_tof_frame_cnt);
+    // printf("TOF tx=%u, rx bytes=%u, valid frames=%u\r\n",
+    //        (unsigned)g_tof_tx_cnt,
+    //        (unsigned)g_tof_rx_byte_cnt, (unsigned)g_tof_frame_cnt);
 
     /* 按接收顺序打印最近 16 个原始字节 */
     uint16_t start = g_tof_rx_byte_cnt & (TOF_RAW_LEN - 1);

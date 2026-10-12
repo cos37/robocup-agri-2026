@@ -15,7 +15,7 @@ volatile uint16_t g_tof_rx_byte_cnt = 0;   /* 中断收到的总字节数 */
 volatile uint16_t g_tof_frame_cnt   = 0;   /* 通过 CRC 校验的有效帧数 */
 volatile uint8_t  g_tof_raw[TOF_RAW_LEN] = {0}; /* 最近收到的原始字节(环形) */
 volatile uint8_t  g_tof_last_reply = 0;    /* 1=上次收到应答(可能超量程), 0=超时无应答 */
-
+#define TOF_AUTO_ADDR 0x01   /* 自动测距模式下的从机地址，固定 0x01 */
 /* >0 时丢弃后续字节（写寄存器应答的 8 字节回显），避免污染读状态机 */
 static volatile uint8_t tof_discard_rx = 0;
 
@@ -60,6 +60,58 @@ static uint8_t tof_rx_byte;        /* HAL_UART_Receive_IT 单字节目标 */
 static uint8_t tof_rx_state = 0;   /* 0=addr 1=func 2=len 3=DH 4=DL 5=CRCL 6=CRCH */
 static uint8_t tof_rx_buf[5];      /* 前 5 字节: addr func len DH DL */
 static uint8_t tof_rx_crc[2];      /* 后 2 字节: CRCL CRCH */
+static uint16_t auto_distance_value = 0;   /* 最近一次测距值 */
+
+static void TofAutoISR(void)
+{
+    static uint8_t auto_rx_state = 0;
+    uint8_t b = tof_rx_byte;
+    static uint16_t raw_distance = 0;   /* DH/DL 分两次中断到达，须 static 保留高字节 */
+
+    switch (auto_rx_state)
+    {
+    case 0: /* 等从机地址 */
+        if (b == TOF_AUTO_ADDR) {
+            auto_rx_state = 1;
+        }
+        break;
+    
+    case 1: /* 等功能码 0x03 */
+        if (b == TOF_FUNC_READ) {
+            auto_rx_state = 2;
+        } else {
+            auto_rx_state = 0;
+        }
+        break;
+    case 2: /* 等字节数 0x02（读 1 个寄存器） */
+        if (b == 0x02) {
+            auto_rx_state = 3;
+        } else {
+            auto_rx_state = 0;
+        }
+        break;
+    case 3: /* 数据高字节 DH */
+        raw_distance = (uint16_t)(b << 8);
+        auto_rx_state = 4;
+        break;
+    case 4: /* 数据低字节 DL */
+        raw_distance |= (uint16_t)b;
+        auto_distance_value = raw_distance;
+        auto_rx_state = 0;
+        break;
+
+    default:
+        auto_rx_state = 0;
+        break;
+
+    }
+    HAL_UART_Receive_IT(&TOF_HUART, &tof_rx_byte, 1);
+}
+
+uint16_t TofGetAutoDistance(void)
+{
+    return auto_distance_value;
+}
 
 static void TofRxISR(void)
 {
@@ -180,7 +232,7 @@ static void TofTask(void* parm)
     configASSERT(tof_cmd_queue != NULL);
     configASSERT(tof_rx_queue != NULL);
 
-    USART_EnableUARTx_RXIT_CB(&TOF_HUART, TofRxISR);
+    USART_EnableUARTx_RXIT_CB(&TOF_HUART, TofAutoISR);   /* 自动测距模式中断回调 */
     HAL_UART_Receive_IT(&TOF_HUART, &tof_rx_byte, 1);
 
     uint8_t id;
