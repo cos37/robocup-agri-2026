@@ -39,7 +39,11 @@ struct Position {
 #define _DEBUG_APP_C_1_ 1
 
 /* 只跑点+校准、不抓取：=1 时 A/C 区只导航到点位并做校准，跳过抓取（调轨迹用） */
-#define APP_RUN_POINT_NO_GRAB 1
+#define APP_RUN_POINT_NO_GRAB 0
+
+/* B区只识别+播报、不抓取：=1 时跳过 B 区二维码点，机械臂只识别果实种类并播报，不伸爪抓取。
+ * （树干脆弱 + 抓错果实扣分严重） */
+#define _B_RECOG_ONLY 1
 
 /* 单步调试：=1 时把导航/校准/抓取拆成一个个 step，shell 发 'step' 才推进下一步 */
 #define _DEBUG_STEP_ 0
@@ -334,6 +338,7 @@ void AppB(void)
 
     case 2:
 
+#if !_B_RECOG_ONLY
         //前往二维码B点
         DebugStepWait("B nav QR");
         Navigation_Req(pBQR.x, pBQR.y, pBQR.yaw);
@@ -343,6 +348,7 @@ void AppB(void)
             APPBS = 0;
             return;
         }
+#endif
         // /* 检测二维码（B区1~8）：结果暂存并打印，抓取由抓取任务按观测位自主判定 */
         // DebugStepWait("B scan QR");
         // {
@@ -390,7 +396,7 @@ void AppB(void)
             DebugStepWait("B grab left");
 #if !APP_RUN_POINT_NO_GRAB
             {
-                struct GrabBReq_t req = {.dir = -1, .fruit_type = 0};
+                struct GrabBReq_t req = {.dir = -1, .fruit_type = 0, .recog_only = _B_RECOG_ONLY};
                 xQueueSend(grab_b_req, &req, pdMS_TO_TICKS(1));
                 if (!GrabBNotifyWait(GRAB_TIMEOUT_MS)) {
                     printf("[APP] B grab left timeout, abort\r\n");
@@ -414,7 +420,7 @@ void AppB(void)
             DebugStepWait("B grab right");
 #if !APP_RUN_POINT_NO_GRAB
             {
-                struct GrabBReq_t req = {.dir = 1, .fruit_type = 0};
+                struct GrabBReq_t req = {.dir = 1, .fruit_type = 0, .recog_only = _B_RECOG_ONLY};
                 xQueueSend(grab_b_req, &req, pdMS_TO_TICKS(1));
                 if (!GrabBNotifyWait(GRAB_TIMEOUT_MS)) {
                     printf("[APP] B grab right timeout, abort\r\n");
@@ -605,6 +611,49 @@ void AppC(void)
 
     case 4:
     {
+        // 扫完码后先跑到 LeftGruop[0] 停车位，做一次坐标修正再开始抓取
+        struct NavListItem* l0 = NavGetLeftGroup0();
+        DebugStepWait("C nav L0");
+        NavPlanPath(NavGetHead(), NavGetCurrent(), l0);
+        NavWaypoint_t wp0;
+        bool nav_fail = false;
+        while (NavPathQueuePop(&wp0)) {
+            Navigation_Req(wp0.x, wp0.y, wp0.yaw);
+            if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
+                printf("[APP] C nav LeftGroup0 timeout, abort\r\n");
+                nav_fail = true;
+                break;
+            }
+        }
+        if (nav_fail) {
+            AppS = APPSTATE_IDLE;
+            appCState = 0;
+            break;
+        }
+        NavSetCurrent(l0);   // 到达 LeftGruop[0]，记为当前节点
+        appCState = 5;
+        break;
+    }
+
+    case 5:
+    {
+        // 在 LeftGruop[0] 做一次坐标修正（摄像头对准 + 激光），完成后继续 C 区逻辑
+        DebugStepWait("C correct");
+        NavCorrectResetNotify();
+        if (NavCorrectTrigger() != 0) {
+            printf("[APP] C correct trigger busy, skip\r\n");
+            appCState = 6;
+            break;
+        }
+        if (!NavCorrectNotifyWait(30000)) {
+            printf("[APP] C correct timeout, continue\r\n");
+        }
+        appCState = 6;
+        break;
+    }
+
+    case 6:
+    {
         // 逐个水果：选最近导航点 → 规划路径 → 导航 → 抓取
         bool aborted = false;
         for (uint8_t k = 0; k < nav_group_len && !aborted; k++) {
@@ -683,10 +732,11 @@ void AppC(void)
             }
         }
 
-        uint32_t run_tick = run_start_tick - HAL_GetTick();
-        uint16_t run_sec = run_tick / 1000;
-        uint16_t run_min = run_sec / 60;
-        printf("[APP] run time: %02d:%02d\r\n", run_min, run_sec % 60);
+        uint32_t run_tick = HAL_GetTick() - run_start_tick;   /* 已过毫秒数（uint32 减法天然处理回绕） */
+        uint32_t run_sec = run_tick / 1000;
+        uint32_t run_min = run_sec / 60;
+        printf("[APP] run time: %02lu:%02lu\r\n",
+               (unsigned long)run_min, (unsigned long)(run_sec % 60));
         AppS = APPSTATE_IDLE;
         appCState = 0;
     }

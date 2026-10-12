@@ -1146,12 +1146,13 @@ SHELL_EXPORT_CMD(
 int GrabBCmd(int argc, char *argv[])
 {
     if (argc < 2) {
-        printf("Usage: grabb <dir>   (dir: 1/-1，统一观测位下暂不使用)\r\n");
+        printf("Usage: grabb <dir> [recog]   (dir: 1/-1，recog: 1=只识别+播报不抓取，默认 0 抓取)\r\n");
         return -1;
     }
 
     int8_t dir = (atoi(argv[1]) >= 0) ? 1 : -1;
-    struct GrabBReq_t req = {.dir = dir, .fruit_type = 0};
+    uint8_t recog_only = (argc >= 3) ? (uint8_t)atoi(argv[2]) : 0;
+    struct GrabBReq_t req = {.dir = dir, .fruit_type = 0, .recog_only = recog_only};
 
     /* 清掉可能残留的完成信号，避免把上次的完成当成这次的 */
     GrabBResetNotify();
@@ -1160,7 +1161,7 @@ int GrabBCmd(int argc, char *argv[])
         printf("grabb: grab_b queue full (GrabB busy?)\r\n");
         return -1;
     }
-    printf("grabb: dir=%d -> waiting...\r\n", dir);
+    printf("grabb: dir=%d recog_only=%u -> waiting...\r\n", dir, recog_only);
 
     /* 阻塞等抓取完成，超时 30s */
     if (GrabBNotifyWait(30000)) {
@@ -1175,7 +1176,7 @@ SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
     grabb,
     GrabBCmd,
-    "debug: trigger one GrabB observe+decide+grab+place cycle, block until done"
+    "debug: trigger one GrabB cycle (observe+decide+[grab+place] or 只识别+播报), block until done"
 );
 
 /* ================================================================

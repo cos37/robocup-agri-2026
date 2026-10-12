@@ -17,8 +17,10 @@
 #define LOW_GRAB_Z 0.1486f
 #define HIGH_GRAB_Z 0.322425f
 
-/* 统一观测位（由末端矩阵反解关节角：底座 +95.5° / 大臂 -1.19° / 小臂 +47.55° / 手腕 +21.94°） */
-#define B_OBS_J0  DEG2RAD(95.50f)   /* 底座 */
+/* 统一观测位（由末端矩阵反解关节角：大臂 -1.19° / 小臂 +47.55° / 手腕 +21.94°）
+ * 底座角分左右：左观测 +95.5° / 右观测 -95.5°，由请求 dir 决定。 */
+#define B_OBS_J0_LEFT   DEG2RAD(95.50f)   /* 底座：左观测 */
+#define B_OBS_J0_RIGHT  DEG2RAD(-95.50f)  /* 底座：右观测 */
 #define B_OBS_J1  DEG2RAD(-1.19f)   /* 大臂（肩） */
 #define B_OBS_J2  DEG2RAD(47.55f)   /* 小臂（肘） */
 #define B_OBS_J3  DEG2RAD(21.94f)   /* 手腕 */
@@ -73,8 +75,10 @@ QueueHandle_t grab_b_req;
 static SemaphoreHandle_t g_grab_b_done_sem = NULL;
 
 static enum GrabBState gsb = GRAB_B_IDLE;
-static int8_t  g_dir = 1;               /* 请求里带的侧向提示（统一观测位下暂不用，保留接口） */
+static int8_t  g_dir = 1;               /* 请求里带的侧向提示：-1 左观测 / +1 右观测（决定观测位底座角） */
 static uint8_t g_bfruit_type = 0;       /* 期望种类（暂留，将来按树匹配） */
+static uint8_t g_recog_only = 0;        /* 1=只识别+播报，不伸爪抓取 */
+static float   g_b_obs_j0 = 0.0f;       /* 本次观测位底座目标角（由 dir 决定左右） */
 static struct ObjMessage_t g_bfruit;    /* 检测到的水果 */
 static uint32_t g_move_start = 0;       /* 观测运动起始时刻 */
 static uint32_t g_voice_start = 0;      /* 播报等待起始时刻 */
@@ -103,14 +107,17 @@ static void GrabBIdle(void)
     }
     g_dir = req.dir;
     g_bfruit_type = req.fruit_type;
-    printf("[GRABB] req dir=%d type=%u\r\n", g_dir, g_bfruit_type);
+    g_recog_only = req.recog_only;
+    printf("[GRABB] req dir=%d type=%u recog_only=%u\r\n", g_dir, g_bfruit_type, g_recog_only);
     gsb = GRAB_B_OBS_MOVE;
 }
 
 static void GrabBObsMove(void)
 {
-    /* 统一观测位：直接写关节角，不走 ArmHandle 状态机 */
-    PortSetJointAngle(B_OBS_J0, B_OBS_J1, B_OBS_J2, B_OBS_J3);
+    /* 统一观测位：直接写关节角，不走 ArmHandle 状态机。
+     * 底座角按 dir 分左右（左 +95.5° / 右 -95.5°），其余关节角左右对称。 */
+    g_b_obs_j0 = (g_dir < 0) ? B_OBS_J0_LEFT : B_OBS_J0_RIGHT;
+    PortSetJointAngle(g_b_obs_j0, B_OBS_J1, B_OBS_J2, B_OBS_J3);
     g_move_start = GetTick_ms();
     gsb = GRAB_B_WAIT_OBS_MOVE;
 }
@@ -119,7 +126,7 @@ static void GrabBWaitObsMove(void)
 {
     /* 轮询各关节实际位置是否到位（read_angle 反映真实位置） */
     bool ok = true;
-    if (fabsf(GetJoint(0)->read_angle() - B_OBS_J0) > B_MOVE_GAP) ok = false;
+    if (fabsf(GetJoint(0)->read_angle() - g_b_obs_j0) > B_MOVE_GAP) ok = false;
     if (fabsf(GetJoint(1)->read_angle() - B_OBS_J1) > B_MOVE_GAP) ok = false;
     if (fabsf(GetJoint(2)->read_angle() - B_OBS_J2) > B_MOVE_GAP) ok = false;
     if (fabsf(GetJoint(3)->read_angle() - B_OBS_J3) > B_MOVE_GAP) ok = false;
@@ -153,9 +160,18 @@ static void GrabBWaitDetect(void)
                       pdMS_TO_TICKS(B_TYPE_TIMEOUT_MS)) == pdTRUE) {
         printf("[GRABB] TYPE: lable=0x%02X name=\"%s\"\r\n",
                g_bfruit.lable, g_bfruit.name);
+
+        /* 无目标 (0xFF) / 无名字：不播报。只识别模式回安全位后结束；抓取模式走 LOOK 用 dx/dy 复核 */
+        if (g_bfruit.lable == OBJ_NO_TARGET || g_bfruit.name[0] == '\0') {
+            printf("[GRABB] no target, end\r\n");
+            gsb = g_recog_only ? GRAB_B_RELEASE_MOVE : GRAB_B_LOOK;
+            return;
+        }
+
         g_look_flush = true;   /* 新一次视觉查询，先清旧 dx,dy */
         g_look_retry = 0;
-        gsb = GRAB_B_LOOK;
+        /* 只识别模式：识别到种类后直接播报，不做对准/伸爪/抓取 */
+        gsb = g_recog_only ? GRAB_B_PLAY_VOICE : GRAB_B_LOOK;
     } else {
         /* 超时 / 无目标：不播报，直接结束 */
         printf("[GRABB] TYPE timeout, end\r\n");
@@ -366,15 +382,16 @@ static void GrabBReleaseMove(void)
 
 static void GrabBWaitRelease(void)
 {
+    /* 只识别模式：此处是"播报后回前方安全位"，到位后直接结束，不再推播报队列 */
     if (IsArmFree()) {
         GrabOpen();
         vTaskDelay(pdMS_TO_TICKS(400));
-        gsb = GRAB_B_PLAY_VOICE;
+        gsb = g_recog_only ? GRAB_B_DONE : GRAB_B_PLAY_VOICE;
     } else if (ArmGetError() != ARM_ERR_NONE) {
         printf("[GRABB] release error: %d, open anyway\r\n", ArmGetError());
         ArmClearError();
         GrabOpen();
-        gsb = GRAB_B_PLAY_VOICE;
+        gsb = g_recog_only ? GRAB_B_DONE : GRAB_B_PLAY_VOICE;
     }
 }
 
@@ -391,13 +408,14 @@ static void GrabBPlayVoice(void)
 static void GrabBWaitPosition(void)
 {
     if (Voice_IsAnnounceDone()) {
-        gsb = GRAB_B_DONE;
+        /* 只识别模式：播报完后回前方放置位（与抓取流程一致的导航安全位），再结束 */
+        gsb = g_recog_only ? GRAB_B_RELEASE_MOVE : GRAB_B_DONE;
         return;
     }
     if (GetTick_ms() - g_voice_start > B_VOICE_TIMEOUT_MS) {
         printf("[GRABB] voice timeout, force end\r\n");
         Voice_Stop();
-        gsb = GRAB_B_DONE;
+        gsb = g_recog_only ? GRAB_B_RELEASE_MOVE : GRAB_B_DONE;
     }
 }
 

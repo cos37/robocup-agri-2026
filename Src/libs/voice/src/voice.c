@@ -222,6 +222,7 @@ VoiceClip Voice_NameToClip(const char *name)
 
 VoiceClip Voice_LabelToStateClip(uint8_t lable)
 {
+    if (lable == OBJ_NO_TARGET) return 0;   /* 无目标：不播成熟度 */
     if (lable & OBJ_RIPE)  return VOICE_CLIP_MATURE;
     if (lable & OBJ_GOOFF) return VOICE_CLIP_BAD;
     if (lable == 0x00)     return VOICE_CLIP_INMATURE;

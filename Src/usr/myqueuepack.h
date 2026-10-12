@@ -49,6 +49,7 @@ enum K230SendCmd_e
 
 #define OBJ_RIPE 0b10000000  //用一位描述是否成熟
 #define OBJ_GOOFF 0b01000000 //第二位描述水果是否损坏
+#define OBJ_NO_TARGET 0xFF   //无目标（K230 CMD2 无目标标志，不播报）
 
 /* ===== 水果种类编号（与 K230 一致）：CMD2 ASCII 名 ↔ 编号，二维码 types[] 也用这些值 ===== */
 #define FRUIT_APPLE   11   // 苹果
@@ -159,6 +160,7 @@ struct GrabBReq_t
 {
     int8_t  dir;
     uint8_t fruit_type;
+    uint8_t recog_only;   /* 1=只识别+播报，不伸爪抓取（B区：树干脆弱 / 抓错扣分） */
 };
 
 extern QueueHandle_t k230_message_rx_queue;

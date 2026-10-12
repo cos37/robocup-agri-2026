@@ -36,6 +36,18 @@
  * 前进/后退代价小，转弯代价大 → 所以只保留拐角点。
  * =================================================================== */
 
+ typedef struct FruitPosition_t {
+    float x;
+    float y;
+    float yaw;
+ } FruitPosition_t; 
+
+ #define FRUIT_POSITION(x, y, yaw) ((struct FruitPosition_t){x, y, yaw})
+
+FruitPosition_t position_left[4] = {0};
+FruitPosition_t position_right[4] = {0};
+FruitPosition_t position_medium[4] = {0};
+
 static struct NavListItem head = {0};
 static struct NavListItem LeftGruop[4]  = {0};
 static struct NavListItem rightGruop[4] = {0};
@@ -51,47 +63,72 @@ static struct NavListItem* current_node = NULL;
  */
 void NavSimpefyInit(void)
 {
+    position_left[0] = FRUIT_POSITION(2.2f, -2.1f, 0.0f);
+    position_left[1] = FRUIT_POSITION(1.7f, -2.1f, 0.0f);
+    position_left[2] = FRUIT_POSITION(1.2f, -2.1f, 0.0f);
+    position_left[3] = FRUIT_POSITION(0.7f, -2.1f, 0.0f);
+
+    position_medium[0] = FRUIT_POSITION(2.2f, -2.8f, 0.0f);
+    position_medium[1] = FRUIT_POSITION(1.7f, -2.8f, 0.0f);
+    position_medium[2] = FRUIT_POSITION(1.2f, -2.8f, 0.0f);
+    position_medium[3] = FRUIT_POSITION(0.7f, -2.8f, 0.0f);
+
+    position_right[0] = FRUIT_POSITION(2.2f, -3.5f, 0.0f);
+    position_right[1] = FRUIT_POSITION(1.7f, -3.5f, 0.0f);
+    position_right[2] = FRUIT_POSITION(1.2f, -3.5f, 0.0f);
+    position_right[3] = FRUIT_POSITION(0.7f, -3.5f, 0.0f);
     struct NavListItem* p;
 
     CreateNavListItemStatic(&head);
 
     /* 第一个点 TEMP */
     TempNode.x = 0.34f;  // 与二维码停车点同列
-    TempNode.y = -2.4437f;  // C route Y -4.37 cm; QR point unchanged
+    TempNode.y = (position_left[0].y+position_medium[0].y) / 2.0f;  // C route Y -4.37 cm; QR point unchanged
     AddNavListItemTail(&head, &TempNode);
 
     /* 左侧抓取节点 (x = 0.045, 0.545, 1.045, 1.545) */
     for (int i = 0; i < 4; i++) {
         p = &LeftGruop[i];
-        p->x = 0.7f + 0.5f * i;
-        p->y = -2.4437f;
+        // p->x = 0.7f + 0.5f * i;
+        // p->y = -2.4437f;
+        p->x = (position_left[3-i].x+position_medium[3-i].x) / 2.0f;  // Match the actual left group positions
+        p->y = (position_left[3-i].y+position_medium[3-i].y) / 2.0f;
         AddNavListItemTail(&head, p);
     }
 
-    /* 右侧转角：(2.60, -2.4437) → (2.60, -3.1937) */
-    for (int i = 0; i < 2; i++) {
-        p = &UpPoint[i];
-        p->x = 2.60f;
-        p->y = -2.4437f - i * 0.75f;
-        AddNavListItemTail(&head, p);
-    }
+    /* 右侧转角：UpPoint[0]/UpPoint[1]，坐标由左右两侧果实的中间列 + 0.3 得出。
+     * 每个节点只插入一次（曾经重复插入会把 prve 指针打成死环，
+     * 导致 NavFindShortestPath 反向数步数超限 return 0，导航空转）。 */
+    p = &UpPoint[0];
+    p->x = (position_left[0].x+position_medium[0].x) / 2.0f + 0.3f;
+    p->y = (position_left[0].y+position_medium[0].y) / 2.0f;
+    AddNavListItemTail(&head, p);
+
+    p = &UpPoint[1];
+    p->x = (position_right[0].x+position_medium[0].x) / 2.0f + 0.3f;
+    p->y = (position_right[0].y+position_medium[0].y) / 2.0f;
+    AddNavListItemTail(&head, p);
 
     /* 右侧抓取节点 (x = 1.95, 1.45, 0.95, 0.45)，在下面一行 y=-2.61 */
     for (int i = 0; i < 4; i++) {
         p = &rightGruop[i];
-        p->x = 2.7f - 0.5f * (i + 1);
-        p->y = -3.1437f;
+        // p->x = 2.7f - 0.5f * (i + 1);
+        // p->y = -3.1437f;
+        p->x = (position_medium[i].x+position_right[i].x) / 2.0f;  // Match the actual UpPoint positions
+        p->y = (position_medium[i].y+position_right[i].y) / 2.0f;
         AddNavListItemTail(&head, p);
     }
 
     /* QR 点：扫二维码时朝向 -pi/2，其余路点统一朝向 0.0f */
     QR_Point.x = 0.34f;
-    QR_Point.y = -3.15f;  // Match the actual QR parking target in application.c
+    QR_Point.y = (position_right[0].y+position_medium[0].y) / 2.0f;  // Match the actual QR parking target in application.c
     QR_Point.yaw = -PI / 2.0f;
     AddNavListItemTail(&head, &QR_Point);
 
     /* 初始当前位置为 TEMP */
     current_node = &TempNode;
+
+
 }
 
 /* ===================================================================
@@ -349,6 +386,11 @@ struct NavListItem* NavGetUpPoint1(void)
     return &UpPoint[1];
 }
 
+struct NavListItem* NavGetLeftGroup0(void)
+{
+    return &LeftGruop[0];
+}
+
 /* 沿链表数 from→to 的最少步数（跳过 head 哨兵），不可达返回 -1 */
 static int NavCountSteps(struct NavListItem* from, struct NavListItem* to)
 {
@@ -454,9 +496,29 @@ struct NavListItem* NavLocateNearestNode(float x, float y)
 
 /* 观测位（base 系，机械臂朝右看果实；需现场标定，参考 C 区观察姿态） */
 #define CORRECT_OBS_X      0.0f
-#define CORRECT_OBS_Y     -0.37f    /* -y 为车体右侧 */
-#define CORRECT_OBS_Z      0.15f
-#define CORRECT_OBS_PITCH  0.3732f  /* 俯角 ≈23° */
+#define CORRECT_OBS_Y     -0.2f    /* -y 为车体右侧 */
+#define CORRECT_OBS_Z      0.18f
+#define CORRECT_OBS_PITCH  0.9f  /* 俯角 ≈23° */
+
+/* 修正完成后机械臂回前方（参考抓取后回安全位 (0.25,0,0.2,0) 的姿态） */
+#define CORRECT_HOME_X      0.25f
+#define CORRECT_HOME_Y      0.0f
+#define CORRECT_HOME_Z      0.2f
+#define CORRECT_HOME_PITCH  0.0f
+
+/* 机械臂回前方安全位（修正结束/失败都调用，避免臂停留在朝右的观测位） */
+static void NavCorrectArmHome(void)
+{
+    if (ArmReq(CORRECT_HOME_X, CORRECT_HOME_Y, CORRECT_HOME_Z, CORRECT_HOME_PITCH,
+               STRATEGY_NONE_STRATEGY) != 0) {
+        printf("[CORRECT] arm-home ArmReq busy, state=%d\r\n", GetArmState());
+    }
+    for (int i = 0; i < (int)(CORRECT_ARM_TIMEOUT_MS / 20); i++) {
+        if (IsArmFree()) break;
+        if (ArmGetError() != ARM_ERR_NONE) { ArmClearError(); break; }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
 
 static int NavCorrectRun(void)
 {
@@ -494,6 +556,7 @@ static int NavCorrectRun(void)
             if (++retry >= CORRECT_DX_RETRY_MAX) {
                 printf("[CORRECT] dx timeout ×%d, abort\r\n", CORRECT_DX_RETRY_MAX);
                 Chass_SetSpeed(0, 0);
+                NavCorrectArmHome();
                 return -1;
             }
             cmd = K230_GET_DXDY;
@@ -547,17 +610,21 @@ static int NavCorrectRun(void)
 
     if (laser_mm == 0 || laser_mm >= CORRECT_LASER_MAX_MM) {
         printf("[CORRECT] laser invalid (%u), abort\r\n", (unsigned)laser_mm);
+        NavCorrectArmHome();
         return -1;
     }
     float laser_m = (float)laser_mm / 1000.0f;
 
     /* ---- 4. 修正坐标 ---- */
-    float new_x = LeftGruop[0].x + laser_m + CORRECT_CART_OFFSET;
-    float new_y = LeftGruop[0].y;
+    float new_x = position_medium[3].x ;
+    float new_y = position_medium[3].y + laser_m + CORRECT_CART_OFFSET;
     Robot_PosSet(new_x, new_y);
 
     printf("[CORRECT] laser=%.3fm -> set x=%.3f y=%.3f\r\n",
            (double)laser_m, (double)new_x, (double)new_y);
+
+    /* ---- 5. 机械臂回前方 ---- */
+    NavCorrectArmHome();
     return 0;
 }
 
