@@ -684,6 +684,9 @@ void AppC(void)
         }
 
         uint32_t run_tick = run_start_tick - HAL_GetTick();
+        uint16_t run_sec = run_tick / 1000;
+        uint16_t run_min = run_sec / 60;
+        printf("[APP] run time: %02d:%02d\r\n", run_min, run_sec % 60);
         AppS = APPSTATE_IDLE;
         appCState = 0;
     }

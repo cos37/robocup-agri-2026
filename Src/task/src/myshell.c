@@ -1385,3 +1385,35 @@ SHELL_EXPORT_CMD(
     MotorSynCmd,
     "sync single motor: motorsyn <id> <speed_rpm> [acc] on hcan1, wait trigger"
 );
+
+/* ================================================================
+ * 坐标修正调试：在 shell 直接触发一次 LeftGroup[0] 坐标修正
+ * ================================================================ */
+int NavCorrectCmd(int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+
+    /* 清掉可能残留的完成信号，避免把上次的完成当成这次的 */
+    NavCorrectResetNotify();
+
+    if (NavCorrectTrigger() != 0) {
+        printf("correct: task busy or not created\r\n");
+        return -1;
+    }
+    printf("correct: triggered, waiting...\r\n");
+
+    if (NavCorrectNotifyWait(30000)) {
+        printf("correct: done\r\n");
+        return 0;
+    }
+    printf("correct: timeout\r\n");
+    return -1;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN),
+    correct,
+    NavCorrectCmd,
+    "debug: run LeftGroup[0] coordinate correction (camera align + laser)"
+);

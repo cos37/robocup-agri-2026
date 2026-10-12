@@ -10,6 +10,13 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <stdlib.h>
+
+#include "myqueuepack.h"   /* K230_GET_DXDY / arm_target_queue / k230_cmd_tx_queue */
+#include "chass.h"         /* Chass_SetSpeed / Robot_PosSet */
+#include "tof.h"           /* TofGetAutoDistance */
+#include "arm.h"           /* ArmReq / IsArmFree / ArmGetError / ArmClearError / GetArmState */
+#include "semphr.h"        /* 修正任务完成信号量 */
 
 #ifndef PI
 #define PI 3.14159265f
@@ -412,4 +419,220 @@ struct NavListItem* NavLocateNearestNode(float x, float y)
         p = p->next;
     }
     return best;
+}
+
+/* ===================================================================
+ * 坐标修正：在 LeftGroup[0] 停车位，用摄像头 + 激光修正 g_robot_pos
+ *
+ * 前提：小车已停在 LeftGroup[0] 附近（里程计有累积漂移）。
+ * 步骤：
+ *  1. 机械臂摆到"朝向右边"的观测位（只看果实位置，不识别种类）
+ *  2. 循环读 K230 的 dx（果实相对画面中心的水平像素差），缓慢直接
+ *     驱动小车（不走导航状态机）使 |dx| ≤ 阈值，让小车激光对准果实；
+ *     移动期间读里程计 yaw 闭环锁住参考航向，尽量保持车头方向不变
+ *  3. 触发一次 TOF 测距，读出车 → 果实的激光距离
+ *  4. Robot_PosSet(L0->x + 激光 + 小车偏移, L0->y) 修正坐标
+ *
+ * 注意：本函数会阻塞（vTaskDelay / xQueueReceive），在专用修正任务
+ *       NavCorrectTask 内运行；其它模块通过 NavCorrectTrigger 触发。
+ *       返回 0 成功，-1 失败（视觉超时 / 激光无读数）。
+ * =================================================================== */
+
+/* ---- 修正参数（现场标定） ---- */
+#define CORRECT_DX_THRESH       10        /* dx 对准阈值 (px)，|dx| 小于它即认为对准 */
+#define CORRECT_DX_RETRY_MAX    40        /* dx 无应答重试上限（100ms × 40 ≈ 4s） */
+#define CORRECT_CART_SPEED      0.06f     /* 缓慢对准时的线速度 (m/s) */
+#define CORRECT_CART_OFFSET     0.125f    /* 小车偏移 12.5cm：激光安装点 → 里程计原点 */
+#define CORRECT_ARM_TIMEOUT_MS  5000      /* 臂到位等待上限 */
+#define CORRECT_LASER_MAX_MM    2000u     /* 激光有效距离上限，超过视为超量程/无目标 */
+/* dx>0 时小车前进方向符号：+1 = 沿 +x 前进，-1 = 沿 -x（现场标定） */
+#define CORRECT_DX_SPEED_SIGN   (-1.0f)
+
+/* 对准移动期间的航向锁定：读里程计 yaw，闭环修正漂移，尽量保持车头方向不变 */
+#define CORRECT_YAW_KP          1.5f     /* 航向比例增益（rad/s per rad） */
+#define CORRECT_YAW_MAX_ANGULAR 0.20f    /* 航向修正角速度上限 (rad/s) */
+
+/* 观测位（base 系，机械臂朝右看果实；需现场标定，参考 C 区观察姿态） */
+#define CORRECT_OBS_X      0.0f
+#define CORRECT_OBS_Y     -0.37f    /* -y 为车体右侧 */
+#define CORRECT_OBS_Z      0.15f
+#define CORRECT_OBS_PITCH  0.3732f  /* 俯角 ≈23° */
+
+static int NavCorrectRun(void)
+{
+    struct ObjPositionMessage_t pos;
+    uint8_t cmd;
+    int16_t dx, dy;
+    int retry;
+    Ext_Robot_Pos_t cur_pos;   /* 里程计位姿快照（航向锁定用） */
+    float ref_yaw;             /* 对准开始时的参考航向，移动中尽量保持它 */
+    float yaw_err, angler;
+
+    /* ---- 1. 机械臂朝右摆观测位 ---- */
+    if (ArmReq(CORRECT_OBS_X, CORRECT_OBS_Y, CORRECT_OBS_Z, CORRECT_OBS_PITCH,
+               STRATEGY_NONE_STRATEGY) != 0) {
+        printf("[CORRECT] ArmReq busy, state=%d\r\n", GetArmState());
+    }
+    for (int i = 0; i < (int)(CORRECT_ARM_TIMEOUT_MS / 20); i++) {
+        if (IsArmFree()) break;
+        if (ArmGetError() != ARM_ERR_NONE) { ArmClearError(); break; }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    vTaskDelay(pdMS_TO_TICKS(200));   /* 等相机画面稳定 */
+
+    /* ---- 2. 摄像头对齐小车：缓慢移动直到 |dx| ≤ 阈值 ---- */
+    Robot_PosGet(&cur_pos);   /* 记录对准开始时的航向，移动中闭环锁住它 */
+    ref_yaw = cur_pos.yaw;
+
+    while (xQueueReceive(arm_target_queue, &pos, 0) == pdTRUE) {}   /* 清旧数据 */
+    cmd = K230_GET_DXDY;
+    xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+
+    retry = 0;
+    for (;;) {
+        if (xQueueReceive(arm_target_queue, &pos, pdMS_TO_TICKS(100)) != pdTRUE) {
+            if (++retry >= CORRECT_DX_RETRY_MAX) {
+                printf("[CORRECT] dx timeout ×%d, abort\r\n", CORRECT_DX_RETRY_MAX);
+                Chass_SetSpeed(0, 0);
+                return -1;
+            }
+            cmd = K230_GET_DXDY;
+            xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+            continue;
+        }
+        retry = 0;
+
+        if (pos.type != 2) {
+            continue;   /* 不是像素数据，丢弃 */
+        }
+
+        dx = pos.pixel[0];
+        dy = pos.pixel[1];
+
+        if (dx == 0 && dy == 0) {   /* 无检测：重发查询继续等 */
+            cmd = K230_GET_DXDY;
+            xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+
+        printf("[CORRECT] dx=%d dy=%d\r\n", dx, dy);
+
+        if (abs(dx) <= CORRECT_DX_THRESH) {   /* 已对准 */
+            Chass_SetSpeed(0, 0);
+            break;
+        }
+
+        /* 未对准：缓慢移动小车，方向由 CORRECT_DX_SPEED_SIGN 现场标定 */
+        float liner = (dx > 0) ? CORRECT_CART_SPEED * CORRECT_DX_SPEED_SIGN
+                               : -CORRECT_CART_SPEED * CORRECT_DX_SPEED_SIGN;
+
+        /* 航向锁定：闭环修正 yaw 漂移，移动时尽量保持车头方向（ref_yaw）不变 */
+        Robot_PosGet(&cur_pos);
+        yaw_err = ref_yaw - cur_pos.yaw;
+        if (yaw_err > PI)      yaw_err -= TWO_PI;
+        else if (yaw_err < -PI) yaw_err += TWO_PI;
+        angler = CORRECT_YAW_KP * yaw_err;
+        if (angler >  CORRECT_YAW_MAX_ANGULAR) angler =  CORRECT_YAW_MAX_ANGULAR;
+        else if (angler < -CORRECT_YAW_MAX_ANGULAR) angler = -CORRECT_YAW_MAX_ANGULAR;
+
+        Chass_SetSpeed(liner, angler);
+        vTaskDelay(pdMS_TO_TICKS(80));   /* 走一小段再测 */
+        cmd = K230_GET_DXDY;
+        xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+    }
+
+    /* ---- 3. 激光测距：激光自动回传（周期 50ms），直接读最新值 ---- */
+    uint16_t laser_mm = TofGetAutoDistance();
+
+    if (laser_mm == 0 || laser_mm >= CORRECT_LASER_MAX_MM) {
+        printf("[CORRECT] laser invalid (%u), abort\r\n", (unsigned)laser_mm);
+        return -1;
+    }
+    float laser_m = (float)laser_mm / 1000.0f;
+
+    /* ---- 4. 修正坐标 ---- */
+    float new_x = LeftGruop[0].x + laser_m + CORRECT_CART_OFFSET;
+    float new_y = LeftGruop[0].y;
+    Robot_PosSet(new_x, new_y);
+
+    printf("[CORRECT] laser=%.3fm -> set x=%.3f y=%.3f\r\n",
+           (double)laser_m, (double)new_x, (double)new_y);
+    return 0;
+}
+
+/* ===================================================================
+ * 坐标修正任务：独立线程运行 NavCorrectRun，其它模块通过
+ * NavCorrectTrigger 触发一次修正，用 NavCorrectNotifyWait 等待完成。
+ * =================================================================== */
+
+static QueueHandle_t nav_correct_req = NULL;         /* 触发队列（1×uint8_t） */
+static SemaphoreHandle_t nav_correct_done_sem = NULL; /* 完成信号量 */
+
+static void NavCorrectTask(void *param)
+{
+    (void)param;
+    uint8_t token;
+
+    for (;;) {
+        /* 阻塞等触发 */
+        if (xQueueReceive(nav_correct_req, &token, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+
+        int r = NavCorrectRun();
+        printf("[CORRECT] task done: %s\r\n", (r == 0) ? "ok" : "fail");
+
+        /* 通知等待者（成功/失败都通知，避免上层永久阻塞） */
+        if (nav_correct_done_sem != NULL) {
+            xSemaphoreGive(nav_correct_done_sem);
+        }
+    }
+}
+
+/**
+ * @brief 创建坐标修正任务（在 main.c 里调用一次）
+ */
+void NavCorrectCreateTask(UBaseType_t priority, UBaseType_t stack_size)
+{
+    nav_correct_req      = xQueueCreate(1, sizeof(uint8_t));
+    nav_correct_done_sem = xSemaphoreCreateBinary();
+    configASSERT(nav_correct_req != NULL);
+    configASSERT(nav_correct_done_sem != NULL);
+    xTaskCreate(NavCorrectTask, "NavCorrect", stack_size, NULL, priority, NULL);
+}
+
+/**
+ * @brief 触发一次坐标修正（非阻塞），返回 0 成功 / -1 任务忙或未创建
+ */
+int NavCorrectTrigger(void)
+{
+    if (nav_correct_req == NULL) {
+        return -1;
+    }
+    uint8_t token = 1;
+    return (xQueueSend(nav_correct_req, &token, 0) == pdTRUE) ? 0 : -1;
+}
+
+/**
+ * @brief 阻塞等待修正完成，返回 true 收到完成信号 / false 超时
+ */
+bool NavCorrectNotifyWait(uint32_t timeout_ms)
+{
+    if (nav_correct_done_sem == NULL) {
+        return false;
+    }
+    TickType_t ticks = (timeout_ms == portMAX_DELAY)
+                       ? portMAX_DELAY : pdMS_TO_TICKS(timeout_ms);
+    return xSemaphoreTake(nav_correct_done_sem, ticks) == pdTRUE;
+}
+
+/**
+ * @brief 清掉可能残留的完成信号（上次超时中止后遗留）
+ */
+void NavCorrectResetNotify(void)
+{
+    if (nav_correct_done_sem != NULL) {
+        while (xSemaphoreTake(nav_correct_done_sem, 0) == pdTRUE) {}
+    }
 }

@@ -17,6 +17,7 @@
 #include "grabservice.h"
 #include "tof.h"
 #include "chass_map.h"
+#include "nav_smipefy_c.h"
 
 void Error_Handler(void)
 {
@@ -104,6 +105,7 @@ int main(void) {
     CreateApplicationTask();
     CreateGrabACTask(8, 512);
     CreateGrabBTask(8, 512);
+    NavCorrectCreateTask(8, 512);   // 坐标修正任务（shell `correct` / 应用流程触发）
     K230CreateLSTask(5, 1024);
     K230CreateSendTask(5, 512); //提高优先级，以免拿不到CPU
     Voice_CreateAnnounceTask(6,256);
