@@ -391,45 +391,46 @@ static CAN_TxQueueTypeDef* CAN_GetQueue(CAN_HandleTypeDef *hcan)
 
 
 
-static uint8_t CAN_TxPop(CAN_HandleTypeDef *hcan, CAN_TxMsgTypeDef *pMsg)
+/* Commit removal only after HAL accepts the frame. Serialize task/ISR consumers. */
+static uint8_t CAN_TxSubmit(CAN_HandleTypeDef *hcan)
 {
     CAN_TxQueueTypeDef *pQueue = CAN_GetQueue(hcan);
     if (pQueue == NULL) return 1;
 
+    uint32_t irq = __get_PRIMASK();
     __disable_irq();
 
     if (pQueue->count == 0)
     {
-        __enable_irq();
+        __set_PRIMASK(irq);
         return 1;  // 队列空
     }
 
     uint16_t idx = pQueue->tail;
-    memcpy(pMsg, &pQueue->buffer[idx], sizeof(CAN_TxMsgTypeDef));
+    CAN_TxMsgTypeDef *msg = &pQueue->buffer[idx];
+    uint32_t mailbox;
+    if (HAL_CAN_GetTxMailboxesFreeLevel(hcan) == 0 ||
+        HAL_CAN_AddTxMessage(hcan, &msg->Header, msg->Data, &mailbox) != HAL_OK) {
+        __set_PRIMASK(irq);
+        return 1; /* Keep the same head frame for the next bounded task tick. */
+    }
 
     pQueue->tail = (pQueue->tail + 1) % CAN_TX_QUEUE_SIZE;
     pQueue->count--;
     
-    __enable_irq();
+    __set_PRIMASK(irq);
     return 0;
 }
 
 void CAN_TxProcessQueue(CAN_HandleTypeDef *hcan)
 {
-    CAN_TxMsgTypeDef msg;
-    uint32_t txMailbox;
-
     while (HAL_CAN_GetTxMailboxesFreeLevel(hcan) > 0)
     {
-        if (CAN_TxPop(hcan, &msg) != 0)
+        if (CAN_TxSubmit(hcan) != 0)
         {
             break;  // 该通道队列空了
         }
 
-        if (HAL_CAN_AddTxMessage(hcan, &msg.Header, msg.Data, &txMailbox) != HAL_OK)
-        {
-            break;
-        }
     }
 }
 
@@ -438,11 +439,26 @@ uint8_t CAN_TxPush(CAN_HandleTypeDef *hcan, CAN_TxHeaderTypeDef *pHeader, uint8_
     CAN_TxQueueTypeDef *pQueue = CAN_GetQueue(hcan);
     if (pQueue == NULL) return 1;
 
+    uint32_t irq = __get_PRIMASK();
     __disable_irq();
+
+    /* Coalesce identical, still-pending position/speed queries only.
+     * Motion commands must never be coalesced. */
+    if (pHeader->IDE == CAN_ID_EXT && pHeader->DLC == 2 &&
+        (pData[0] == 0x36 || pData[0] == 0x35) && pData[1] == 0x6B) {
+        for (uint16_t n = 0; n < pQueue->count; ++n) {
+            CAN_TxMsgTypeDef *old = &pQueue->buffer[(pQueue->tail + n) % CAN_TX_QUEUE_SIZE];
+            if (old->Header.IDE == pHeader->IDE && old->Header.ExtId == pHeader->ExtId &&
+                old->Header.DLC == 2 && old->Data[0] == pData[0] && old->Data[1] == pData[1]) {
+                __set_PRIMASK(irq);
+                return 0;
+            }
+        }
+    }
 
     if (pQueue->count >= CAN_TX_QUEUE_SIZE)
     {
-        __enable_irq();
+        __set_PRIMASK(irq);
         return 1;
     }
 
@@ -453,7 +469,7 @@ uint8_t CAN_TxPush(CAN_HandleTypeDef *hcan, CAN_TxHeaderTypeDef *pHeader, uint8_
     pQueue->head = (pQueue->head + 1) % CAN_TX_QUEUE_SIZE;
     pQueue->count++;
 
-    __enable_irq();
+    __set_PRIMASK(irq);
 
     // 纯任务方案：入队后什么都不做，等任务来取
     return 0;

@@ -6,6 +6,8 @@
 #include "tim.h"
 #include "arm.h"
 #include <stdio.h>
+#include <string.h>
+#include <math.h>
 #include "grabservice.h"
 #include "voice.h"
 #include "k230.h"
@@ -385,19 +387,47 @@ void AppC(void)
         }
         NavSetCurrent(NavGetQRPoint());   // 到达 QR 点，记为当前节点
         appCState = 1;
-#ifdef _DEBUG_APP_C_1_
+#if _DEBUG_APP_C_1_
         appCState = 3;   // 调试：直接跳过扫码，改用写死的点位/种类
 #endif
         break;
 
     case 1:
+        /* Discard results from earlier runs before requesting a fresh QR scan. */
+        while (xQueueReceive(qr_position_queue, &qr_msg, 0) == pdTRUE) {}
+        memset(&qr_msg, 0, sizeof(qr_msg));
+        nav_group_len = 0;
         // 机械臂让开相机视野（只做一次）
-        //ArmReq(0.13822f, 0.0f, 0.3036f, 0.0f, STRATEGY_NONE_STRATEGY);
-        PortSetJointAngle(0.0f, 0.0f, 40.0f*PI/180.0f, 23.0f*PI/180.0f);
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        // while (!IsArmFree()) {
-        //     vTaskDelay(pdMS_TO_TICKS(30));
-        // }
+        if (!IsArmFree() || ArmGetError() != ARM_ERR_NONE) {
+            printf("[APP] QR pose rejected, abort\r\n");
+            AppS = APPSTATE_IDLE;
+            appCState = 0;
+            break;
+        }
+        {
+            /* Measured grab absolute matrix. Current DH convention:
+             * R20=sin(pitch), R21=cos(pitch); units: metres/radians. */
+            const float qr_pitch = atan2f(0.059215f, 0.998245f);
+            if (ArmReq(0.145920f, -0.001446f, 0.321846f, qr_pitch,
+                       STRATEGY_NONE_STRATEGY) != 0) {
+                printf("[APP] QR measured pose rejected, abort\r\n");
+                AppS = APPSTATE_IDLE;
+                appCState = 0;
+                break;
+            }
+            TickType_t started = xTaskGetTickCount();
+            while (!IsArmFree() && ArmGetError() == ARM_ERR_NONE &&
+                   xTaskGetTickCount() - started < pdMS_TO_TICKS(10000)) {
+                vTaskDelay(pdMS_TO_TICKS(20));
+            }
+            if (!IsArmFree() || ArmGetError() != ARM_ERR_NONE) {
+                printf("[APP] QR measured pose failed/timeout, error=%d, abort\r\n", ArmGetError());
+                AppS = APPSTATE_IDLE;
+                appCState = 0;
+                break;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(200)); /* Camera settling after confirmed arrival. */
         // 记录底座关节参考角与起始时间
         base_ref_angle = GetJoint(0)->read_angle();
         qr_start_tick = xTaskGetTickCount();
@@ -419,16 +449,17 @@ void AppC(void)
             appCState = 3;
             break;
         }
-#ifndef _DEBUG_APP_C_1_
+#if !_DEBUG_APP_C_1_
         // 累计 10s 仍扫不到，放弃这次行为
         if (elapsed_ms >= 10000) {
+            printf("[APP] C QR timeout, abort (no grab or report parking)\r\n");
             AppS = APPSTATE_IDLE;
             appCState = 0;
             break;
         }
 #endif
 
-#ifdef _DEBUG_APP_C_1_
+#if _DEBUG_APP_C_1_
         //appCState = 3;
 
 #endif
@@ -469,6 +500,26 @@ void AppC(void)
     }
 #else
         // 把二维码位置 + 种类数据存进 nav_group / fruit_types
+        if (qr_msg.count == 0 || qr_msg.count > 8) {
+            printf("[APP] C QR invalid count=%u, abort\r\n", qr_msg.count);
+            AppS = APPSTATE_IDLE;
+            appCState = 0;
+            break;
+        }
+        bool qr_valid = true;
+        for (uint8_t i = 0; i < qr_msg.count; i++) {
+            if (qr_msg.positions[i] < 1 || qr_msg.positions[i] > 12 ||
+                qr_msg.types[i] < FRUIT_APPLE || qr_msg.types[i] > FRUIT_ONION) {
+                qr_valid = false;
+                break;
+            }
+        }
+        if (!qr_valid) {
+            printf("[APP] C QR invalid position/type, abort\r\n");
+            AppS = APPSTATE_IDLE;
+            appCState = 0;
+            break;
+        }
         nav_group_len = (qr_msg.count < 8) ? qr_msg.count : 8;
         for (uint8_t i = 0; i < nav_group_len; i++) {
             nav_group[i] = qr_msg.positions[i];

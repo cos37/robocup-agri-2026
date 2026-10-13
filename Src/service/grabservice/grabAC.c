@@ -10,6 +10,10 @@
 #include "voice.h"
 
 /* ===== 常量配置 ===== */
+/* Settling times in ms: preserve grip/release safety; tune after bench tests. */
+#define GRAB_CAMERA_SETTLE_MS  250
+#define GRAB_GRIP_SETTLE_MS    400
+#define GRAB_OPEN_SETTLE_MS    400
 #define DETECT_Z       0.20f    // 观察高度 (base 系)
 #define TEMP_Z         0.25f    // 临时高度 (base 系)
 #define GRAB_Z        0.04f    // 抓取高度
@@ -272,7 +276,7 @@ static void GrabDetectDescend(void)
     if (IsArmFree()) {
         // 到达观察高度，开夹爪，查询水果种类和成熟度
         GrabOpen();
-        vTaskDelay(pdMS_TO_TICKS(400));
+        vTaskDelay(pdMS_TO_TICKS(GRAB_CAMERA_SETTLE_MS));
         uint8_t cmd = K230_GET_TYPE;
         xQueueSend(k230_cmd_tx_queue, &cmd, 0);
         g_state = G_GET_TYPE;
@@ -535,7 +539,7 @@ static void GrabWait(void)
                 g_fruit_count[code - FRUIT_APPLE]++;
             }
         }
-        vTaskDelay(pdMS_TO_TICKS(400));
+        vTaskDelay(pdMS_TO_TICKS(GRAB_GRIP_SETTLE_MS));
 
         if (g_is_bad) {
             // 坏果：抓取后不抬升，先旋转底座甩到侧边，释放后再上升
@@ -612,7 +616,7 @@ static void GrabBadReleaseOpen(void)
     // 等旋转稳定后张开夹爪，坏果掉落
     vTaskDelay(pdMS_TO_TICKS(600));
     GrabOpen();
-    vTaskDelay(pdMS_TO_TICKS(400));
+    vTaskDelay(pdMS_TO_TICKS(GRAB_OPEN_SETTLE_MS));
     // 释放后再抬升（抬到抓取点正上方的安全高度）
     printf("[GRAB] bad fruit released, lift to z=%.3f\r\n", SAFE_Z);
     ArmReqThen(G_BAD_LIFT_WAIT,
@@ -635,7 +639,7 @@ static void GrabReleaseWait(void)
 {
     if (IsArmFree()) {
         GrabOpen();
-        vTaskDelay(pdMS_TO_TICKS(400));
+        vTaskDelay(pdMS_TO_TICKS(GRAB_OPEN_SETTLE_MS));
         g_state = G_DONE;
         return;
     }

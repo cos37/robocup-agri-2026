@@ -67,7 +67,17 @@ static int Emm42_CAN_Send(CAN_HandleTypeDef *hcan, uint8_t addr, uint8_t *cmd, u
         /* 统一入队，由中断自动发送 */
         if (CAN_TxPush(hcan, &TxHeader, TxData) != 0)
         {
-            printf("error can tx queue full, addr=%d, pkg=%d\n", addr, pkg_num);
+            static uint32_t failed[2], last_log[2];
+            unsigned bus = (hcan->Instance == CAN1) ? 0 : 1;
+            failed[bus]++;
+            uint32_t now = HAL_GetTick();
+            if (now - last_log[bus] >= 1000) {
+                printf("[CAN%u] enqueue failed=%lu addr=%u pkg=%u error=0x%08lx\r\n",
+                       bus + 1, (unsigned long)failed[bus], addr, pkg_num,
+                       (unsigned long)HAL_CAN_GetError(hcan));
+                failed[bus] = 0;
+                last_log[bus] = now;
+            }
             return -1;  // 队列满，发送失败
         }
 
