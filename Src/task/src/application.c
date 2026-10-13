@@ -36,7 +36,7 @@ struct Position {
 
 /* C区调试：=1 时扫到二维码后不加载二维码数据，改用写死的点位/种类（跳过视觉，方便调导航+抓取）。
  * 点位 {4,3,1,10,8,9,2,11}，种类 {辣椒,西红柿,南瓜,洋葱,辣椒,南瓜,洋葱,西红柿}。 */
-#define _DEBUG_APP_C_1_ 1
+#define _DEBUG_APP_C_1_ 0
 
 /* 只跑点+校准、不抓取：=1 时 A/C 区只导航到点位并做校准，跳过抓取（调轨迹用） */
 #define APP_RUN_POINT_NO_GRAB 0
@@ -721,10 +721,23 @@ void AppC(void)
         }
         NavPathQueueClear();   // 清空可能残留的路点
 
-        /* C 区任务结束：停靠 UpPoint[1] (2.55,-3.02)、车头朝 -PI/2，然后按种类播报抓取个数 */
+        /* C 区任务结束：停靠 UpPoint[1]、车头朝 -PI/2，然后按种类播报抓取个数。
+         * 不能从当前点直接直线冲过去（会穿树），先沿链表安全走廊走到 UpPoint[1]，再做最终停靠定位。 */
         {
             struct NavListItem* up = NavGetUpPoint1();
             DebugStepWait("C nav up");
+            NavPlanPath(NavGetHead(), NavGetCurrent(), up);
+            NavWaypoint_t upwp;
+            while (NavPathQueuePop(&upwp)) {
+                Navigation_Req(upwp.x, upwp.y, upwp.yaw);
+                if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
+                    printf("[APP] C up path nav timeout\r\n");
+                    break;
+                }
+            }
+            NavSetCurrent(up);
+
+            /* 最终停靠：从 UpPoint[1] 微移到播报停车点并转车头朝 -PI/2（这段在空旷区，安全） */
             Navigation_Req(2.67f, up->y, -PI / 2.0f); // 最终播报停车点 x=2.75，转角仍为2.60
             if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
                 printf("[APP] C up nav timeout\r\n");
