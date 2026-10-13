@@ -515,12 +515,28 @@ void AppC(void)
 
     case 1:
         // 机械臂让开相机视野（只做一次）
-        //ArmReq(0.13822f, 0.0f, 0.3036f, 0.0f, STRATEGY_NONE_STRATEGY);
-        PortSetJointAngle(0.0f, 0.0f, 40.0f*PI/180.0f, 23.0f*PI/180.0f);
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        // while (!IsArmFree()) {
-        //     vTaskDelay(pdMS_TO_TICKS(30));
-        // }
+        /* Measured QR pose: metres, pitch radians (matrix R20/R21). */
+        if (ArmReq(0.145920f, -0.001446f, 0.321846f, 0.05925f,
+                   STRATEGY_NONE_STRATEGY) != 0) {
+            printf("[APP] QR measured pose rejected, abort\r\n");
+            AppS = APPSTATE_IDLE;
+            appCState = 0;
+            break;
+        }
+        {
+            TickType_t started = xTaskGetTickCount();
+            while (!IsArmFree() && ArmGetError() == ARM_ERR_NONE &&
+                   xTaskGetTickCount() - started < pdMS_TO_TICKS(10000)) {
+                vTaskDelay(pdMS_TO_TICKS(20));
+            }
+            if (!IsArmFree() || ArmGetError() != ARM_ERR_NONE) {
+                printf("[APP] QR measured pose failed/timeout, error=%d, abort\r\n", ArmGetError());
+                AppS = APPSTATE_IDLE;
+                appCState = 0;
+                break;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(200));
         // 记录底座关节参考角与起始时间
         base_ref_angle = GetJoint(0)->read_angle();
         qr_start_tick = xTaskGetTickCount();
