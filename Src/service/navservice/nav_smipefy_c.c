@@ -507,17 +507,29 @@ struct NavListItem* NavLocateNearestNode(float x, float y)
 #define CORRECT_HOME_PITCH  0.0f
 
 /* 机械臂回前方安全位（修正结束/失败都调用，避免臂停留在朝右的观测位） */
-static void NavCorrectArmHome(void)
+static volatile bool correct_busy = false;
+static volatile bool correct_cancel = false;
+static volatile int correct_result = -1;
+static uint32_t correct_started;
+
+static bool CorrectExpired(void)
+{
+    return correct_cancel || (uint32_t)(HAL_GetTick() - correct_started) >= 20000U;
+}
+
+static int NavCorrectArmHome(void)
 {
     if (ArmReq(CORRECT_HOME_X, CORRECT_HOME_Y, CORRECT_HOME_Z, CORRECT_HOME_PITCH,
                STRATEGY_NONE_STRATEGY) != 0) {
         printf("[CORRECT] arm-home ArmReq busy, state=%d\r\n", GetArmState());
+        return -1;
     }
     for (int i = 0; i < (int)(CORRECT_ARM_TIMEOUT_MS / 20); i++) {
-        if (IsArmFree()) break;
-        if (ArmGetError() != ARM_ERR_NONE) { ArmClearError(); break; }
+        if (CorrectExpired() || ArmGetError() != ARM_ERR_NONE) return -1;
+        if (IsArmFree()) return 0;
         vTaskDelay(pdMS_TO_TICKS(20));
     }
+    return -1;
 }
 
 static int NavCorrectRun(void)
@@ -534,12 +546,14 @@ static int NavCorrectRun(void)
     if (ArmReq(CORRECT_OBS_X, CORRECT_OBS_Y, CORRECT_OBS_Z, CORRECT_OBS_PITCH,
                STRATEGY_NONE_STRATEGY) != 0) {
         printf("[CORRECT] ArmReq busy, state=%d\r\n", GetArmState());
+        return -1;
     }
     for (int i = 0; i < (int)(CORRECT_ARM_TIMEOUT_MS / 20); i++) {
+        if (CorrectExpired() || ArmGetError() != ARM_ERR_NONE) return -1;
         if (IsArmFree()) break;
-        if (ArmGetError() != ARM_ERR_NONE) { ArmClearError(); break; }
         vTaskDelay(pdMS_TO_TICKS(20));
     }
+    if (!IsArmFree()) return -1;
     vTaskDelay(pdMS_TO_TICKS(200));   /* 等相机画面稳定 */
 
     /* ---- 2. 摄像头对齐小车：缓慢移动直到 |dx| ≤ 阈值 ---- */
@@ -552,11 +566,12 @@ static int NavCorrectRun(void)
 
     retry = 0;
     for (;;) {
+        if (CorrectExpired()) return -1;
         if (xQueueReceive(arm_target_queue, &pos, pdMS_TO_TICKS(100)) != pdTRUE) {
+            Chass_SetSpeed(0, 0);
             if (++retry >= CORRECT_DX_RETRY_MAX) {
                 printf("[CORRECT] dx timeout ×%d, abort\r\n", CORRECT_DX_RETRY_MAX);
                 Chass_SetSpeed(0, 0);
-                NavCorrectArmHome();
                 return -1;
             }
             cmd = K230_GET_DXDY;
@@ -566,6 +581,7 @@ static int NavCorrectRun(void)
         retry = 0;
 
         if (pos.type != 2) {
+            Chass_SetSpeed(0, 0);
             continue;   /* 不是像素数据，丢弃 */
         }
 
@@ -573,6 +589,7 @@ static int NavCorrectRun(void)
         dy = pos.pixel[1];
 
         if (dx == 0 && dy == 0) {   /* 无检测：重发查询继续等 */
+            Chass_SetSpeed(0, 0);
             cmd = K230_GET_DXDY;
             xQueueSend(k230_cmd_tx_queue, &cmd, 0);
             vTaskDelay(pdMS_TO_TICKS(100));
@@ -601,6 +618,7 @@ static int NavCorrectRun(void)
 
         Chass_SetSpeed(liner, angler);
         vTaskDelay(pdMS_TO_TICKS(80));   /* 走一小段再测 */
+        Chass_SetSpeed(0, 0); /* Never coast while waiting for the next image. */
         cmd = K230_GET_DXDY;
         xQueueSend(k230_cmd_tx_queue, &cmd, 0);
     }
@@ -610,7 +628,6 @@ static int NavCorrectRun(void)
 
     if (laser_mm == 0 || laser_mm >= CORRECT_LASER_MAX_MM) {
         printf("[CORRECT] laser invalid (%u), abort\r\n", (unsigned)laser_mm);
-        NavCorrectArmHome();
         return -1;
     }
     float laser_m = (float)laser_mm / 1000.0f;
@@ -618,14 +635,14 @@ static int NavCorrectRun(void)
     /* ---- 4. 修正坐标 ---- */
     float new_x = position_medium[3].x ;
     float new_y = position_medium[3].y + laser_m + CORRECT_CART_OFFSET;
+    if (CorrectExpired()) return -1;
     Robot_PosSet(new_x, new_y);
 
     printf("[CORRECT] laser=%.3fm -> set x=%.3f y=%.3f\r\n",
            (double)laser_m, (double)new_x, (double)new_y);
 
     /* ---- 5. 机械臂回前方 ---- */
-    NavCorrectArmHome();
-    return 0;
+    return NavCorrectArmHome();
 }
 
 /* ===================================================================
@@ -647,13 +664,17 @@ static void NavCorrectTask(void *param)
             continue;
         }
 
-        int r = NavCorrectRun();
+        correct_started = HAL_GetTick();
+        int r = correct_cancel ? -1 : NavCorrectRun();
+        Chass_SetSpeed(0, 0);
+        correct_result = r;
         printf("[CORRECT] task done: %s\r\n", (r == 0) ? "ok" : "fail");
 
         /* 通知等待者（成功/失败都通知，避免上层永久阻塞） */
         if (nav_correct_done_sem != NULL) {
             xSemaphoreGive(nav_correct_done_sem);
         }
+        correct_busy = false;
     }
 }
 
@@ -674,11 +695,23 @@ void NavCorrectCreateTask(UBaseType_t priority, UBaseType_t stack_size)
  */
 int NavCorrectTrigger(void)
 {
-    if (nav_correct_req == NULL) {
+    if (nav_correct_req == NULL || !NavigationISFree()) {
         return -1;
     }
+    taskENTER_CRITICAL();
+    if (correct_busy) {
+        taskEXIT_CRITICAL();
+        return -1;
+    }
+    correct_busy = true;
+    correct_cancel = false;
+    correct_result = -1;
+    taskEXIT_CRITICAL();
+    NavCorrectResetNotify();
     uint8_t token = 1;
-    return (xQueueSend(nav_correct_req, &token, 0) == pdTRUE) ? 0 : -1;
+    if (xQueueSend(nav_correct_req, &token, 0) == pdTRUE) return 0;
+    correct_busy = false;
+    return -1;
 }
 
 /**
@@ -691,7 +724,14 @@ bool NavCorrectNotifyWait(uint32_t timeout_ms)
     }
     TickType_t ticks = (timeout_ms == portMAX_DELAY)
                        ? portMAX_DELAY : pdMS_TO_TICKS(timeout_ms);
-    return xSemaphoreTake(nav_correct_done_sem, ticks) == pdTRUE;
+    bool completed = xSemaphoreTake(nav_correct_done_sem, ticks) == pdTRUE;
+    if (!completed) correct_cancel = true;
+    /* A timeout is a cancellation request, not permission to drive concurrently. */
+    while (correct_busy) vTaskDelay(pdMS_TO_TICKS(1));
+    if (!completed) {
+        while (xSemaphoreTake(nav_correct_done_sem, 0) == pdTRUE) {}
+    }
+    return completed && correct_result == 0;
 }
 
 /**

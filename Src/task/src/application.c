@@ -258,8 +258,8 @@ void AppA(void)
     case 2:
         for (int i = 0; i < 4; i++) {
             DebugStepWait("A nav");
-            Navigation_Req(pA[i].x, pA[i].y, pA[i].yaw);
-            if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
+            if (Navigation_Req(pA[i].x, pA[i].y, pA[i].yaw) != 0 ||
+                !NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
                 printf("[APP] A nav timeout, abort\r\n");
                 AppS = APPSTATE_IDLE;
                 return;
@@ -291,8 +291,8 @@ void AppA(void)
     
     case 3:
         DebugStepWait("A nav pA4");
-        Navigation_Req(pA[4].x, pA[4].y, pA[4].yaw);
-        if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
+        if (Navigation_Req(pA[4].x, pA[4].y, pA[4].yaw) != 0 ||
+            !NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
             printf("[APP] A nav timeout, abort\r\n");
             AppS = APPSTATE_IDLE;
             return;
@@ -331,8 +331,8 @@ void AppB(void)
     case 1:
         /* 从 A 进 B：先到过渡点 pBT */
         DebugStepWait("B nav pBT");
-        Navigation_Req(pBT.x, pBT.y, pBT.yaw);
-        if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
+        if (Navigation_Req(pBT.x, pBT.y, pBT.yaw) != 0 ||
+            !NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
             printf("[APP] B nav pBT timeout, abort\r\n");
             AppS = APPSTATE_IDLE;
             APPBS = 0;
@@ -346,8 +346,8 @@ void AppB(void)
 #if !_B_RECOG_ONLY
         //前往二维码B点
         DebugStepWait("B nav QR");
-        Navigation_Req(pBQR.x, pBQR.y, pBQR.yaw);
-        if(!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
+        if (Navigation_Req(pBQR.x, pBQR.y, pBQR.yaw) != 0 ||
+            !NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
             printf("[APP] B nav pBQR timeout, abort\r\n");
             AppS = APPSTATE_IDLE;
             APPBS = 0;
@@ -390,8 +390,8 @@ void AppB(void)
         {
             //先跑左边的点
             DebugStepWait("B nav left");
-            Navigation_Req(pBLeft[i].x, pBLeft[i].y, pBLeft[i].yaw);
-            if(!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
+            if (Navigation_Req(pBLeft[i].x, pBLeft[i].y, pBLeft[i].yaw) != 0 ||
+                !NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航完成
                 printf("[APP] B nav pBLeft timeout, abort\r\n");
                 AppS = APPSTATE_IDLE;
                 APPBS = 0;
@@ -414,8 +414,8 @@ void AppB(void)
 
             //再跑右边的点
             DebugStepWait("B nav right");
-            Navigation_Req(pBRight[i].x, pBRight[i].y, pBRight[i].yaw);
-            if(!NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航
+            if (Navigation_Req(pBRight[i].x, pBRight[i].y, pBRight[i].yaw) != 0 ||
+                !NavigationWaitDone(NAV_TIMEOUT_MS)) {  // 阻塞等导航
                 printf("[APP] B nav pBRight timeout, abort\r\n");
                 AppS = APPSTATE_IDLE;
                 APPBS = 0;
@@ -465,8 +465,8 @@ void AppB(void)
     case 4:
         /* 抓完回 pBT，车头朝右 */
         DebugStepWait("B nav back pBT");
-        Navigation_Req(pBT.x, pBT.y, -PI / 2.0f);
-        if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
+        if (Navigation_Req(pBT.x, pBT.y, -PI / 2.0f) != 0 ||
+            !NavigationWaitDone(NAV_TIMEOUT_MS)) {
             printf("[APP] B back nav timeout, abort\r\n");
         }
         APPBS = 0;
@@ -521,8 +521,8 @@ void AppC(void)
         GrabResetNotify();
         qr_use_default = 0;   // 复位：本次运行先尝试真扫，超时才兜底
         DebugStepWait("C nav QR");
-        Navigation_Req(pC[11].x, pC[11].y, -PI / 2);
-        if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
+        if (Navigation_Req(pC[11].x, pC[11].y, -PI / 2) != 0 ||
+            !NavigationWaitDone(NAV_TIMEOUT_MS)) {
             printf("[APP] C nav timeout, abort\r\n");
             AppS = APPSTATE_IDLE;
             appCState = 0;
@@ -646,8 +646,8 @@ void AppC(void)
         NavWaypoint_t wp0;
         bool nav_fail = false;
         while (NavPathQueuePop(&wp0)) {
-            Navigation_Req(wp0.x, wp0.y, wp0.yaw);
-            if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
+            if (Navigation_Req(wp0.x, wp0.y, wp0.yaw) != 0 ||
+                !NavigationWaitDone(NAV_TIMEOUT_MS)) {
                 printf("[APP] C nav LeftGroup0 timeout, abort\r\n");
                 nav_fail = true;
                 break;
@@ -669,12 +669,16 @@ void AppC(void)
         DebugStepWait("C correct");
         NavCorrectResetNotify();
         if (NavCorrectTrigger() != 0) {
-            printf("[APP] C correct trigger busy, skip\r\n");
-            appCState = 6;
+            printf("[APP] C correct trigger rejected, abort\r\n");
+            AppS = APPSTATE_IDLE;
+            appCState = 0;
             break;
         }
         if (!NavCorrectNotifyWait(30000)) {
-            printf("[APP] C correct timeout, continue\r\n");
+            printf("[APP] C correct failed/cancelled, abort\r\n");
+            AppS = APPSTATE_IDLE;
+            appCState = 0;
+            break;
         }
         appCState = 6;
         break;
@@ -696,8 +700,8 @@ void AppC(void)
             NavPlanPath(NavGetHead(), NavGetCurrent(), w);
             NavWaypoint_t wp;
             while (NavPathQueuePop(&wp)) {
-                Navigation_Req(wp.x, wp.y, wp.yaw);
-                if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
+                if (Navigation_Req(wp.x, wp.y, wp.yaw) != 0 ||
+                    !NavigationWaitDone(NAV_TIMEOUT_MS)) {
                     printf("[APP] C path nav timeout, abort\r\n");
                     aborted = true;
                     break;
@@ -732,6 +736,11 @@ void AppC(void)
 #endif
         }
         NavPathQueueClear();   // 清空可能残留的路点
+        if (aborted) {
+            AppS = APPSTATE_IDLE;
+            appCState = 0;
+            break;
+        }
 
         /* C 区任务结束：停靠 UpPoint[1]、车头朝 -PI/2，然后按种类播报抓取个数。
          * 不能从当前点直接直线冲过去（会穿树），先沿链表安全走廊走到 UpPoint[1]，再做最终停靠定位。 */
@@ -741,18 +750,24 @@ void AppC(void)
             NavPlanPath(NavGetHead(), NavGetCurrent(), up);
             NavWaypoint_t upwp;
             while (NavPathQueuePop(&upwp)) {
-                Navigation_Req(upwp.x, upwp.y, upwp.yaw);
-                if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
+                if (Navigation_Req(upwp.x, upwp.y, upwp.yaw) != 0 ||
+                    !NavigationWaitDone(NAV_TIMEOUT_MS)) {
                     printf("[APP] C up path nav timeout\r\n");
-                    break;
+                    NavPathQueueClear();
+                    AppS = APPSTATE_IDLE;
+                    appCState = 0;
+                    return;
                 }
             }
             NavSetCurrent(up);
 
             /* 最终停靠：直接停在 UpPoint[1]，车头朝 -PI/2（沿链表安全走廊到达，不再直线穿越） */
-            Navigation_Req(up->x, up->y, -PI / 2.0f);
-            if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
+            if (Navigation_Req(up->x, up->y, -PI / 2.0f) != 0 ||
+                !NavigationWaitDone(NAV_TIMEOUT_MS)) {
                 printf("[APP] C up nav timeout\r\n");
+                AppS = APPSTATE_IDLE;
+                appCState = 0;
+                return;
             }
         }
 

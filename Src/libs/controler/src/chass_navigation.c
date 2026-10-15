@@ -36,6 +36,8 @@ static position_t start  = {0};
 static bool nav_state_enter = true;
 static uint32_t align_stable_since = 0;
 static bool align_stable_active = false;
+static volatile bool nav_cancel_requested = false;
+static volatile bool nav_failed = false;
 
 /* Require a continuous 100 ms within tolerance before leaving alignment. */
 static bool Navigation_HeadingStable(float err, float tolerance)
@@ -89,6 +91,17 @@ void Chass_NavigationControl(void)
     static uint32_t nav_hb_tick = 0;      /* 上次心跳打印时刻 */
     Navigation_State_t prev_state = navigation_state;
     static Navigation_State_t dispatched_state = NAVIGATION_STATE_IDLE;
+    /* Only the controller cancels, preventing an old iteration undoing stop. */
+    if (nav_cancel_requested) {
+        xQueueReset(nav_req_queue);
+        navigation_state = NAVIGATION_STATE_IDLE;
+        dispatched_state = NAVIGATION_STATE_IDLE;
+        align_stable_active = false;
+        Chass_SetSpeed(0.0f, 0.0f);
+        nav_failed = true;
+        nav_cancel_requested = false;
+        return;
+    }
     nav_state_enter = (navigation_state != dispatched_state);
     dispatched_state = navigation_state;
     if (nav_state_enter) align_stable_active = false;
@@ -128,6 +141,7 @@ void Chass_NavigationControl(void)
         uint32_t elapsed = HAL_GetTick() - nav_begin_tick;
 
         if (elapsed > NAV_MOVE_TIMEOUT_MS) {
+            nav_failed = true;
             printf("[NAV] move timeout %dms, force idle (state=%d)\r\n",
                    NAV_MOVE_TIMEOUT_MS, navigation_state);
             Chass_SetSpeed(0.0f, 0.0f);
@@ -174,6 +188,10 @@ uint8_t Navigation_Req(float aimX, float aimY, float yaw)
     aim[0] = aimX;
     aim[1] = aimY;
     aim[2] = yaw;
+    if (nav_cancel_requested || navigation_state != NAVIGATION_STATE_IDLE ||
+        uxQueueMessagesWaiting(nav_req_queue) != 0) return (uint8_t)-1;
+    while (xSemaphoreTake(nav_done_sem, 0) == pdTRUE) {}
+    nav_failed = false;
     if (xQueueSend(nav_req_queue, &aim[0], pdMS_TO_TICKS(1)) != pdPASS) {
         printf("[WARN] Nav queue full, send failed!\r\n");
         return -1;
@@ -204,7 +222,12 @@ bool NavigationWaitDone(uint32_t timeout_ms)
      * 否则会溢出成约 71 分钟的错误等待时长 */
     TickType_t ticks = (timeout_ms == portMAX_DELAY)
                        ? portMAX_DELAY : pdMS_TO_TICKS(timeout_ms);
-    return xSemaphoreTake(nav_done_sem, ticks) == pdTRUE;
+    if (xSemaphoreTake(nav_done_sem, ticks) == pdTRUE) return !nav_failed;
+    nav_cancel_requested = true;
+    /* Do not return control to the app until the navigation task has stopped. */
+    while (nav_cancel_requested) vTaskDelay(pdMS_TO_TICKS(1));
+    while (xSemaphoreTake(nav_done_sem, 0) == pdTRUE) {}
+    return false;
 }
 
 /* 清掉可能残留的历史完成信号（上次导航超时中止后遗留），供下次运行前复位 */
@@ -350,7 +373,7 @@ static void Navigation_TALIGN_Func(void)
 
 /*------------------ 直线巡航状态 (MOVING) ------------------*/
 
-#define MOVE_LINEAR_SPEED    0.6f    // 巡航线速度 (m/s)
+#define MOVE_LINEAR_SPEED    0.25f    // 巡航线速度 (m/s)
 #define MOVE_ANGULAR_KP      1.5f    // 航向比例系数
 #define MOVE_ANGULAR_KD      0.1f    // 航向微分系数
 #define MOVE_ARRIVE_DIST     0.03f   // 到达判定距离 (m)
@@ -586,7 +609,7 @@ static void Navigation_Reverse_TARGET_ALIGN_Func(void)
 
 /*------------------ 倒车巡航状态 (REVERSE_MOVING) ------------------*/
 
-#define REV_LINEAR_SPEED    0.6f    // 倒车线速度 (m/s)，比正向慢
+#define REV_LINEAR_SPEED    0.2f    // 倒车线速度 (m/s)，比正向慢
 #define REV_ANGULAR_KP      1.5f     // 航向比例系数
 #define REV_ANGULAR_KD      0.1f     // 航向微分系数
 #define REV_ARRIVE_DIST     0.02f    // 到达判定距离 (m)

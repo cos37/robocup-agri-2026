@@ -87,7 +87,7 @@ int NavCorrectTrigger(void);
 
 /**
  * @brief 阻塞等待修正完成
- * @return true 收到完成信号，false 超时
+ * @return true 校正成功且任务退出；false 失败或超时取消，返回前确认任务退出
  */
 bool NavCorrectNotifyWait(uint32_t timeout_ms);
 
