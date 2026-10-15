@@ -11,6 +11,7 @@
 #include "k230.h"
 #include "nav_smipefy_c.h"
 #include "arm_port.h"
+#include "gpio.h"
 // 类型定义放在最前面
 enum AppState {
     APPSTATE_IDLE = 0,
@@ -197,6 +198,7 @@ void AppInit(void)
     pC[11] = POSITION(0.34f, -3.15f, -PI/2);
 
     NavSimpefyInit();   // 初始化 C 区导航链表（环形链表 + 当前节点）
+    Button_Init();      // 初始化启动按键 PC1（上拉输入）
 #if _DEBUG_STEP_
     g_step_sem = xSemaphoreCreateBinary();
 #endif
@@ -228,7 +230,10 @@ void AppHandler(void* parameters)
 
 void AppIDLEFunc(void)
 {
-    // 空闲状态处理
+    // 空闲状态：持续检测启动按键 PC1，按下时启动 app
+    if (Button_GetPressEvent()) {
+        AppStart();
+    }
 }
 
 void AppA(void)
@@ -474,6 +479,21 @@ void AppB(void)
     }
 }
 
+/* 默认二维码数据（扫不到二维码时兜底）：点位 + 种类，与 _DEBUG_APP_C_1_ 共用 */
+static void AppCLoadDefaultQR(uint8_t *nav_group, uint8_t *fruit_types, uint8_t *nav_group_len)
+{
+    static const uint8_t def_pos[8]  = {4, 3, 1, 10, 8, 9, 2, 11};
+    static const uint8_t def_type[8] = {
+        FRUIT_LAJIAO, FRUIT_TOMATO, FRUIT_NANGUA, FRUIT_ONION,   // 辣椒 西红柿 南瓜 洋葱
+        FRUIT_LAJIAO, FRUIT_NANGUA, FRUIT_ONION, FRUIT_TOMATO    // 辣椒 南瓜 洋葱 西红柿
+    };
+    *nav_group_len = 8;
+    for (uint8_t i = 0; i < 8; i++) {
+        nav_group[i]   = def_pos[i];
+        fruit_types[i] = def_type[i];
+    }
+}
+
 void AppC(void)
 {
     static uint8_t appCState = 0;
@@ -485,6 +505,7 @@ void AppC(void)
     static int8_t base_dir = 1;
     static uint32_t last_move_ms = 0;
     static float base_ref_angle = 0.0f;
+    static uint8_t qr_use_default = 0;   // 1=扫码超时，用默认二维码数据
 
     switch (appCState)
     {
@@ -498,6 +519,7 @@ void AppC(void)
 #endif
         NavigationResetNotify();
         GrabResetNotify();
+        qr_use_default = 0;   // 复位：本次运行先尝试真扫，超时才兜底
         DebugStepWait("C nav QR");
         Navigation_Req(pC[11].x, pC[11].y, -PI / 2);
         if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
@@ -558,14 +580,13 @@ void AppC(void)
             appCState = 3;
             break;
         }
-#if !_DEBUG_APP_C_1_
-        // 累计 10s 仍扫不到，放弃这次行为
+        // 累计 10s 仍扫不到，改用默认二维码数据兜底继续跑
         if (elapsed_ms >= 10000) {
-            AppS = APPSTATE_IDLE;
-            appCState = 0;
+            printf("[APP] C QR timeout, use default data\r\n");
+            qr_use_default = 1;
+            appCState = 3;
             break;
         }
-#endif
 
 
         // 超时累计到 1s 后，每 1s 顺/逆时针转一下底座关节重新找角度
@@ -585,37 +606,28 @@ void AppC(void)
 
     case 3:
 #if _DEBUG_APP_C_1_
-    {
-        // 调试：不加载二维码数据，改用写死的点位/种类
-        static const uint8_t dbg_pos[8]  = {4, 3, 1, 10, 8, 9, 2, 11};
-        static const uint8_t dbg_type[8] = {
-            FRUIT_LAJIAO, FRUIT_TOMATO, FRUIT_NANGUA, FRUIT_ONION,   // 辣椒 西红柿 南瓜 洋葱
-            FRUIT_LAJIAO, FRUIT_NANGUA, FRUIT_ONION, FRUIT_TOMATO    // 辣椒 南瓜 洋葱 西红柿
-        };
-        nav_group_len = 8;
-        for (uint8_t i = 0; i < nav_group_len; i++) {
-            nav_group[i]   = dbg_pos[i];
-            fruit_types[i] = dbg_type[i];
-        }
+        // 调试：直接加载默认二维码数据，跳过扫码
+        AppCLoadDefaultQR(nav_group, fruit_types, &nav_group_len);
         printf("[APP] C DEBUG (fixed): %d fruits:", nav_group_len);
-        for (uint8_t i = 0; i < nav_group_len; i++) {
-            printf(" %d(t=%d)", nav_group[i], fruit_types[i]);
-        }
-        printf("\r\n");
-    }
 #else
-        // 把二维码位置 + 种类数据存进 nav_group / fruit_types
-        nav_group_len = (qr_msg.count < 8) ? qr_msg.count : 8;
-        for (uint8_t i = 0; i < nav_group_len; i++) {
-            nav_group[i] = qr_msg.positions[i];
-            fruit_types[i] = qr_msg.types[i];
+        if (qr_use_default) {
+            // 扫码超时：加载默认二维码数据兜底
+            AppCLoadDefaultQR(nav_group, fruit_types, &nav_group_len);
+            printf("[APP] C QR timeout -> default: %d fruits:", nav_group_len);
+        } else {
+            // 把二维码位置 + 种类数据存进 nav_group / fruit_types
+            nav_group_len = (qr_msg.count < 8) ? qr_msg.count : 8;
+            for (uint8_t i = 0; i < nav_group_len; i++) {
+                nav_group[i] = qr_msg.positions[i];
+                fruit_types[i] = qr_msg.types[i];
+            }
+            printf("[APP] C QR: %d fruits:", nav_group_len);
         }
-        printf("[APP] C QR: %d fruits:", nav_group_len);
+#endif
         for (uint8_t i = 0; i < nav_group_len; i++) {
             printf(" %d(t=%d)", nav_group[i], fruit_types[i]);
         }
         printf("\r\n");
-#endif
 
         /* 扫完二维码后播报导航点顺序（语音 00021~00032 对应数字 1~12），等上一条播完再发 */
         for (uint8_t i = 0; i < nav_group_len; i++) {
@@ -737,8 +749,8 @@ void AppC(void)
             }
             NavSetCurrent(up);
 
-            /* 最终停靠：从 UpPoint[1] 微移到播报停车点并转车头朝 -PI/2（这段在空旷区，安全） */
-            Navigation_Req(2.67f, up->y, -PI / 2.0f); // 最终播报停车点 x=2.75，转角仍为2.60
+            /* 最终停靠：直接停在 UpPoint[1]，车头朝 -PI/2（沿链表安全走廊到达，不再直线穿越） */
+            Navigation_Req(up->x, up->y, -PI / 2.0f);
             if (!NavigationWaitDone(NAV_TIMEOUT_MS)) {
                 printf("[APP] C up nav timeout\r\n");
             }

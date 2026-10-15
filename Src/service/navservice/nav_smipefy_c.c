@@ -100,12 +100,12 @@ void NavSimpefyInit(void)
      * 每个节点只插入一次（曾经重复插入会把 prve 指针打成死环，
      * 导致 NavFindShortestPath 反向数步数超限 return 0，导航空转）。 */
     p = &UpPoint[0];
-    p->x = (position_left[0].x+position_medium[0].x) / 2.0f + 0.3f;
+    p->x = (position_left[0].x+position_medium[0].x) / 2.0f + 0.35f;
     p->y = (position_left[0].y+position_medium[0].y) / 2.0f;
     AddNavListItemTail(&head, p);
 
     p = &UpPoint[1];
-    p->x = (position_right[0].x+position_medium[0].x) / 2.0f + 0.3f;
+    p->x = (position_right[0].x+position_medium[0].x) / 2.0f + 0.35f;
     p->y = (position_right[0].y+position_medium[0].y) / 2.0f;
     AddNavListItemTail(&head, p);
 
