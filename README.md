@@ -113,3 +113,7 @@ K230 端 `K230/main.py` 是 MaixPy 程序，需在 K230 的固件与 SDK 环境�
 ## 贡献者
 
 Cos37 与队友，完整提交记录见 git 历史。
+
+## License
+
+本仓库原创代码采用 [MIT License](LICENSE)。`Src/libs` 中的第三方库（FreeRTOS、LVGL、LetterShell、STM32 HAL 等）仍遵循各自原始许可证。
