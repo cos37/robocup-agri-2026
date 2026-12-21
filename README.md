@@ -8,7 +8,8 @@ STM32F407 + FreeRTOS · 五轴机械臂 · 麦克纳姆轮底盘 · K230 视觉 
 
 ## 视频
 
-- [完整流程现场运行（3 分 52 秒）](docs/media/run_demo.mp4)
+- [赛场运行（5 分 30 秒）](docs/media/run_demo.mp4)
+- [完整流程测试（3 分 52 秒）](docs/media/full_flow_test_3m52.mp4)
 - [机械臂前期测试（46 秒）](docs/media/arm_early_test.mp4)
 - [竖直移动精度测试（18 秒）](docs/media/vertical_precision_test.mp4)
 
