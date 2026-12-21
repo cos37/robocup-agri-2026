@@ -21,7 +21,7 @@ struct ObjPositionMessage_t
         int16_t pixel[2];
 
     };
-    
+
 };
 
 /**
@@ -45,6 +45,7 @@ enum K230SendCmd_e
     K230_GET_XYZ = 3,      // 返回obj相对于相机的x,y,z坐标
     K230_GET_QR = 4,       // 获取二维码信息
     K230_GET_DECISION = 5, // 获取抓取决策
+    K230_GET_AREA = 6,     // 获取目标框面积 w*h（int32），用于面积反解抓取半径
 };
 
 #define OBJ_RIPE 0b10000000  //用一位描述是否成熟
@@ -122,6 +123,7 @@ struct K230Message_t
         struct ObjMessage_t name_state;
         struct QRPositionMessage_t qr_positions;
         struct DecisionMessage_t decision;
+        int32_t area;               // CMD6 面积 (w*h)
     }k230pack;
 
 };
@@ -166,6 +168,7 @@ struct GrabBReq_t
 extern QueueHandle_t k230_message_rx_queue;
 extern QueueHandle_t k230_cmd_tx_queue;
 extern QueueHandle_t arm_target_queue;
+extern QueueHandle_t area_queue;
 extern QueueHandle_t language_queue;
 extern QueueHandle_t grab_ac_req;
 extern QueueHandle_t grab_b_req;

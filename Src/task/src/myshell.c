@@ -1185,15 +1185,16 @@ SHELL_EXPORT_CMD(
 int BGrabParamCmd(int argc, char *argv[])
 {
     if (argc < 2) {
-        printf("b_grab: radius=%.3f high=%.3f low=%.3f pitch=%.3f\r\n",
+        printf("b_grab: radius=%.3f high=%.3f low=%.3f pitch=%.3f areagain=%.3f\r\n",
                (double)g_b_grab_radius, (double)g_b_layer_high,
-               (double)g_b_layer_low, (double)g_b_grab_pitch);
-        printf("Usage: b_grab <radius|high|low|pitch> <value>\r\n");
+               (double)g_b_layer_low, (double)g_b_grab_pitch,
+               (double)g_b_radius_area_gain);
+        printf("Usage: b_grab <radius|high|low|pitch|areagain> <value>\r\n");
         return 0;
     }
 
     if (argc < 3) {
-        printf("Usage: b_grab <radius|high|low|pitch> <value>\r\n");
+        printf("Usage: b_grab <radius|high|low|pitch|areagain> <value>\r\n");
         return -1;
     }
 
@@ -1202,6 +1203,7 @@ int BGrabParamCmd(int argc, char *argv[])
     else if (strcmp(argv[1], "high") == 0)   { g_b_layer_high = v; }
     else if (strcmp(argv[1], "low") == 0)    { g_b_layer_low = v; }
     else if (strcmp(argv[1], "pitch") == 0)  { g_b_grab_pitch = v; }
+    else if (strcmp(argv[1], "areagain") == 0) { g_b_radius_area_gain = v; }
     else {
         printf("b_grab: unknown key '%s'\r\n", argv[1]);
         return -1;

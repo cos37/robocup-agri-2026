@@ -9,6 +9,7 @@ QueueHandle_t language_queue;
 QueueHandle_t qr_position_queue;
 QueueHandle_t decision_queue;
 QueueHandle_t obj_type_queue;
+QueueHandle_t area_queue;
 
 TaskHandle_t xK230LSHandle = NULL;
 
@@ -40,6 +41,13 @@ static inline int16_t bytes_to_int16_be(const uint8_t *bytes) {
     return (int16_t)((bytes[0] << 8) | bytes[1]);
 }
 
+static inline int32_t bytes_to_int32_be(const uint8_t *bytes) {
+    return (int32_t)(((uint32_t)bytes[0] << 24) |
+                     ((uint32_t)bytes[1] << 16) |
+                     ((uint32_t)bytes[2] << 8)  |
+                      bytes[3]);
+}
+
 // ------------------- 各命令解析函数（static inline） -------------------
 static inline void parse_get_dxdy(const uint8_t *data,struct K230Message_t *msg) {
     struct ObjPositionMessage_t pos;
@@ -47,6 +55,11 @@ static inline void parse_get_dxdy(const uint8_t *data,struct K230Message_t *msg)
     pos.pixel[0] = bytes_to_int16_be(&data[1]);
     pos.pixel[1] = bytes_to_int16_be(&data[3]);
     msg->k230pack.position = pos;
+}
+
+static inline void parse_get_area(const uint8_t *data, struct K230Message_t *msg) {
+    // data[0] = 3 (type)，data[1..4] = area (int32 BE)
+    msg->k230pack.area = bytes_to_int32_be(&data[1]);
 }
 
 static inline void parse_get_xyz(const uint8_t *data, struct K230Message_t *msg) {
@@ -124,6 +137,11 @@ void K230ListenCB(void) {
                     rx_state = 2;
                     rx_count = 0;
                     break;
+                case K230_GET_AREA:
+                    rx_expected_len = 1 + sizeof(int32_t); // 5 字节
+                    rx_state = 2;
+                    rx_count = 0;
+                    break;
                 default:
                     rx_state = 0; // 未知命令，重置
                     break;
@@ -178,6 +196,9 @@ void K230ListenCB(void) {
                             case K230_GET_DECISION:
                                 msg.k230pack.decision.decision = rx_data[0];
                                 break;
+                            case K230_GET_AREA:
+                                parse_get_area(rx_data, &msg);
+                                break;
                             default:
                                 break;
                         }
@@ -206,6 +227,7 @@ void K230ListenAndSendTask(void* parm)
     qr_position_queue    = xQueueCreate(1, sizeof(struct QRPositionMessage_t));
     decision_queue       = xQueueCreate(1, sizeof(struct DecisionMessage_t));
     obj_type_queue       = xQueueCreate(1, sizeof(struct ObjMessage_t));
+    area_queue           = xQueueCreate(1, sizeof(int32_t));
 
     USART_EnableUARTx_RXIT_CB(&K230_HUART,K230ListenCB);
     HAL_UART_Receive_IT(&K230_HUART,&rx_buff,1);
@@ -270,6 +292,15 @@ void K230ListenAndSendTask(void* parm)
                 #ifdef DEBUG_K230
                 printf("DECISION: 0x%02X\r\n", raw_message.k230pack.decision.decision);
                 #endif
+                break;
+            case K230_GET_AREA:
+                {
+                    int32_t area = raw_message.k230pack.area;
+                    xQueueSend(area_queue, &area, pdMS_TO_TICKS(1));
+                    #ifdef DEBUG_K230
+                    printf("area: %ld\r\n", (long)area);
+                    #endif
+                }
                 break;
             default:
                 break;

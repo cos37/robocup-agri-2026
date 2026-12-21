@@ -6,6 +6,7 @@
 #include <math.h>
 #include "myqueuepack.h"
 #include "voice.h"
+#include "chass.h"
 
 /* ===== 常量配置 ===== */
 #ifndef PI
@@ -25,18 +26,27 @@
 #define B_OBS_J2  DEG2RAD(47.55f)   /* 小臂（肘） */
 #define B_OBS_J3  DEG2RAD(21.94f)   /* 手腕 */
 
-/* 抓取侧角：左侧 +95.5° / 右侧 -95.5°（与观测位底座同值，正对树的两侧） */
-#define B_SIDE_LEFT_ANGLE    DEG2RAD(10.50f)
-#define B_SIDE_RIGHT_ANGLE   DEG2RAD(-10.50f)
-
 /* 抓取 / 后退 / 放置 */
 #define B_GRAB_RADIUS_DEFAULT 0.393f      /* 抓取半径 (m)，shell `b_grab radius` 可改 */
 #define B_RETREAT_RADIUS      0.30f       /* 抓取后沿原方向后退半径 (m) */
 #define B_GRAB_PITCH_DEFAULT  0.0f        /* 抓取姿态 (rad) */
 
-/* 慢慢对准：先让 |dx| 对准到阈值内，再伸爪前伸 */
-#define B_PIXEL_THRESH       100      /* dx 对准阈值 (px) */
-#define B_ALIGN_STEP         0.05f    /* dx 未对准时底座微调步长 (rad) */
+/* 对准策略：底盘前后微调 dx，机械臂高度对 dy（目标 +50，摄像头在爪子上方）。
+ * 摄像头在爪子上方 → 爪子与果实同高时 dy≈+50。 */
+#define B_DX_THRESH       50     /* dx 对准阈值 (px) */
+#define B_DY_TARGET       50     /* dy 目标 (px) */
+#define B_DY_THRESH       50     /* dy 对准容差 (px) */
+#define B_DX_STEP         0.02f  /* 每次底盘前后微调步长 (m) */
+#define B_DZ_STEP         0.01f  /* 每次机械臂高度微调步长 (m) */
+#define B_ALIGN_MAX_ITER  6      /* 每轮对准微调上限 */
+#define B_CHASS_SETTLE_MS 250    /* 底盘微调后稳定等待 (ms) */
+#define B_DZ_STEP_SIGN    (-1)   /* dy>目标 下降(-1) / 抬升(+1)，需实测标定符号 */
+
+/* 面积→半径反解：同一果实物距越远像素面积越小，r = k / sqrt(area)，k 现场标定 */
+#define B_RADIUS_MIN              0.30f  /* 抓取半径下限 (m) */
+#define B_RADIUS_MAX              0.45f  /* 抓取半径上限 (m) */
+#define B_RADIUS_AREA_GAIN_DEFAULT 40.0f /* k (m·px)，r = k/sqrt(area) */
+#define B_AREA_MIN                100    /* 面积下限 (px²)，低于视为无有效目标 */
 
 /* 放置点（参考 A/C 区：横移到 (0.12,0) 高度 0.2，姿态 60°，张开夹爪） */
 #define B_RELEASE_X      0.12f
@@ -57,9 +67,9 @@ enum GrabBState {
     GRAB_B_WAIT_OBS_MOVE = 2,   /* 等到观测位 */
     GRAB_B_DETECT = 3,          /* 开夹爪 + 发种类查询 */
     GRAB_B_WAIT_DETECT = 4,     /* 等种类结果 */
-    GRAB_B_LOOK = 5,            /* 查 dx,dy → 判左右/上下 */
-    GRAB_B_ALIGN = 6,           /* 慢慢对准：底座转侧角 + dx 微调 */
-    GRAB_B_APPROACH = 7,        /* 伸爪：沿对准方向前伸到抓取半径 */
+    GRAB_B_LOOK = 5,            /* 查 dx,dy → 进入对准循环 */
+    GRAB_B_ALIGN = 6,           /* 对准：底盘前后微调 dx + 机械臂高度对 dy */
+    GRAB_B_APPROACH = 7,        /* 伸爪：沿观测底座方向前伸到反解半径 */
     GRAB_B_WAIT_APPROACH = 8,   /* 等前伸到位 */
     GRAB_B_GRAB_CLOSE = 9,      /* 闭合夹爪 */
     GRAB_B_RETREAT = 10,        /* 沿原方向后退到 0.3 */
@@ -69,6 +79,9 @@ enum GrabBState {
     GRAB_B_PLAY_VOICE = 14,     /* 推播报队列 */
     GRAB_B_WAIT_POSITION = 15,  /* 等播报完成 */
     GRAB_B_DONE = 16,
+    GRAB_B_ALIGN_MOVE_WAIT = 17,   /* 等底盘微调稳定后重查 dx/dy */
+    GRAB_B_ALIGN_HEIGHT_WAIT = 18, /* 等机械臂高度到位后重查 dx/dy */
+    GRAB_B_ALIGN_AREA_WAIT = 19,   /* 等面积应答，反解半径后前伸 */
 };
 
 QueueHandle_t grab_b_req;
@@ -85,19 +98,29 @@ static uint32_t g_voice_start = 0;      /* 播报等待起始时刻 */
 static uint8_t g_look_retry  = 0;       /* dx,dy 查询重试计数 */
 static bool    g_look_flush  = true;    /* 进入 LOOK 时清旧 dx,dy 数据 */
 
-/* 本次抓取目标：由 dx 判侧角、由 dy 判层高 */
-static float g_b_side_angle = 0.0f;
-static float g_b_layer_z    = 0.0f;
+/* 对准状态：g_b_grab_base 记录对准后实际底座角（=观测位底座角），前伸/后退共用 */
+static float g_b_grab_base = 0.0f;
+static float g_b_radius    = 0.0f;  /* 面积反解出的抓取半径 */
 
-/* 对准状态：先粗转侧角，再 dx 微调；g_b_grab_base 记录对准后实际底座角，前伸/后退共用 */
-static uint8_t g_align_pre   = 0;
-static float   g_b_grab_base = 0.0f;
+/* 对准过程的机械臂基准（观测位 FK）：高度对 dy 时保持 x/y/pitch 不变 */
+static float g_align_x     = 0.0f;
+static float g_align_y     = 0.0f;
+static float g_align_z     = 0.0f;
+static float g_align_pitch = 0.0f;
+
+/* 对准迭代计数与底盘微调计时 */
+static uint8_t  g_dx_iter          = 0;
+static uint8_t  g_dy_iter          = 0;
+static uint8_t  g_area_retry       = 0;
+static uint32_t g_chass_move_tick  = 0;
 
 /* 抓取参数，shell `b_grab` 可运行时修改（B区需现场标定） */
 float g_b_grab_radius = B_GRAB_RADIUS_DEFAULT;
 float g_b_layer_high  = HIGH_GRAB_Z;
 float g_b_layer_low   = LOW_GRAB_Z;
 float g_b_grab_pitch  = B_GRAB_PITCH_DEFAULT;
+/* B区 面积→半径系数 k (m·px)，r = k/sqrt(area)，shell `b_grab areagain` 可改（现场标定） */
+float g_b_radius_area_gain = B_RADIUS_AREA_GAIN_DEFAULT;
 
 static void GrabBIdle(void)
 {
@@ -179,15 +202,22 @@ static void GrabBWaitDetect(void)
     }
 }
 
-/* 查询 dx,dy：一次判定左右/上下，直接决定抓取侧角与层高 */
+/* 查 dx,dy 后进入对准循环（底盘对 dx、机械臂高度对 dy） */
 static void GrabBLook(void)
 {
     struct ObjPositionMessage_t pos;
 
-    /* 首次进入清掉 arm_target_queue 里的旧 dx,dy 数据，再发一次查询 */
+    /* 首次进入清掉 arm_target_queue 里的旧 dx,dy 数据，算观测位 FK 作为对准基准，再发一次查询 */
     if (g_look_flush) {
         while (xQueueReceive(arm_target_queue, &pos, 0) == pdTRUE) {}
         g_look_flush = false;
+        g_dx_iter = 0;
+        g_dy_iter = 0;
+        ArmFK(g_b_obs_j0, B_OBS_J1, B_OBS_J2, B_OBS_J3,
+              &g_align_x, &g_align_y, &g_align_z, &g_align_pitch);
+        printf("[GRABB] obs FK: x=%.3f y=%.3f z=%.3f pitch=%.3f\r\n",
+               (double)g_align_x, (double)g_align_y,
+               (double)g_align_z, (double)g_align_pitch);
         uint8_t cmd = K230_GET_DXDY;
         xQueueSend(k230_cmd_tx_queue, &cmd, 0);
         return;
@@ -222,44 +252,16 @@ static void GrabBLook(void)
         return;
     }
 
-    /* 判左右：dx>0 → 右侧(底座 -95.5°)，dx<0 → 左侧(+95.5°)  [符号现场标定] */
-    g_b_side_angle = (dx > 0) ? B_SIDE_RIGHT_ANGLE : B_SIDE_LEFT_ANGLE;
-
-    /* 判上下：dy>0 → 上层(HIGH)，dy<0 → 下层(LOW)  [符号现场标定] */
-    g_b_layer_z = (dy > 0) ? g_b_layer_high : g_b_layer_low;
-
-    printf("[GRABB] decide: %s / %s (side=%.1f° z=%.3f)\r\n",
-           (dx > 0) ? "right" : "left",
-           (dy > 0) ? "high" : "low",
-           (double)(g_b_side_angle * 180.0f / PI),
-           (double)g_b_layer_z);
-
-    g_align_pre = 0;
-    g_look_retry = 0;
+    /* 有目标 → 进入对准循环 */
     gsb = GRAB_B_ALIGN;
 }
 
-/* 慢慢对准：先把底座粗转到判出的侧角，再用 dx 反馈逐步微调，直到 |dx| < 阈值 */
+/* 对准：底盘前后微调 dx、机械臂高度对 dy（目标 +50），对准后查面积反解半径前伸 */
 static void GrabBAlign(void)
 {
     struct ObjPositionMessage_t pos;
 
-    /* 第一步：底座粗转到侧角（观测位在 95.5°，抓取侧角在 ±10.5°，先摆正方向） */
-    if (g_align_pre == 0) {
-        g_align_pre = 1;
-        joint_t* j0 = GetJoint(0);
-        j0->write_angle(g_b_side_angle);
-        printf("[GRABB] align coarse: base -> %.1f°\r\n",
-               (double)(g_b_side_angle * 180.0f / PI));
-        vTaskDelay(pdMS_TO_TICKS(400));
-        /* 清旧 dx,dy，再发一次查询 */
-        while (xQueueReceive(arm_target_queue, &pos, 0) == pdTRUE) {}
-        uint8_t cmd = K230_GET_DXDY;
-        xQueueSend(k230_cmd_tx_queue, &cmd, 0);
-        return;
-    }
-
-    /* 第二步：dx 反馈微调对准 */
+    /* 100ms 超时重发；超限放弃抓取 */
     if (xQueueReceive(arm_target_queue, &pos, pdMS_TO_TICKS(100)) != pdTRUE) {
         if (++g_look_retry >= B_LOOK_RETRY_MAX) {
             printf("[GRABB] align dxdy timeout ×%d, skip grab\r\n", B_LOOK_RETRY_MAX);
@@ -278,47 +280,125 @@ static void GrabBAlign(void)
     }
 
     int16_t dx = pos.pixel[0];
-    printf("[GRABB] align: dx=%d\r\n", dx);
+    int16_t dy = pos.pixel[1];
+    printf("[GRABB] align: dx=%d dy=%d\r\n", dx, dy);
 
     /* 对准过程中目标消失，放弃抓取 */
-    if (dx == 0 && pos.pixel[1] == 0) {
+    if (dx == 0 && dy == 0) {
         printf("[GRABB] target lost during align, skip grab\r\n");
         gsb = GRAB_B_PLAY_VOICE;
         return;
     }
 
-    /* 已对准 → 伸爪 */
-    if (abs(dx) < B_PIXEL_THRESH) {
-        g_b_grab_base = GetJoint(0)->read_angle();
-        printf("[GRABB] aligned, base=%.1f°\r\n",
-               (double)(g_b_grab_base * 180.0f / PI));
-        gsb = GRAB_B_APPROACH;
+    /* 1) dx 未对准：底盘沿走廊方向前后微调，保持观测侧向距离不变 */
+    if (abs(dx) >= B_DX_THRESH && g_dx_iter < B_ALIGN_MAX_ITER) {
+        g_dx_iter++;
+        /* dx>0 时底盘前进方向符号：左观测(+Y) 前进 / 右观测(-Y) 后退（现场标定） */
+        float dx_sign = (g_dir < 0) ? 1.0f : -1.0f;
+        float step = ((dx > 0) ? 1.0f : -1.0f) * B_DX_STEP * dx_sign;
+        ChassPositioMove(step);
+        g_chass_move_tick = GetTick_ms();
+        printf("[GRABB] align dx=%d -> chass %+.3f m (%d/%d)\r\n",
+               dx, (double)step, g_dx_iter, B_ALIGN_MAX_ITER);
+        gsb = GRAB_B_ALIGN_MOVE_WAIT;
         return;
     }
 
-    /* 未对准 → 底座微调，再重发查询 */
-    joint_t* j0 = GetJoint(0);
-    float adj = (dx > 0) ? -B_ALIGN_STEP : B_ALIGN_STEP;
-    float new_ang = j0->read_angle() + adj;
-    if (new_ang > j0->joint_max) new_ang = j0->joint_max;
-    if (new_ang < j0->joint_min) new_ang = j0->joint_min;
-    j0->write_angle(new_ang);
-    printf("[GRABB] align step: %+.3f -> %.1f°\r\n",
-           (double)adj, (double)(new_ang * 180.0f / PI));
-    vTaskDelay(pdMS_TO_TICKS(300));
-    uint8_t cmd = K230_GET_DXDY;
-    xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+    /* 2) dy 未对准：机械臂高度（世界 Z）微调，目标 dy≈+50（摄像头在爪子上方） */
+    if (abs(dy - B_DY_TARGET) >= B_DY_THRESH && g_dy_iter < B_ALIGN_MAX_ITER) {
+        g_dy_iter++;
+        float dz = ((dy > B_DY_TARGET) ? 1.0f : -1.0f) * B_DZ_STEP * (float)B_DZ_STEP_SIGN;
+        g_align_z += dz;
+        if (ArmReq(g_align_x, g_align_y, g_align_z, g_align_pitch,
+                   STRATEGY_NONE_STRATEGY) != 0) {
+            printf("[GRABB] align height ArmReq busy, state=%d\r\n", GetArmState());
+        }
+        printf("[GRABB] align dy=%d -> arm z %+.3f m (%d/%d)\r\n",
+               dy, (double)dz, g_dy_iter, B_ALIGN_MAX_ITER);
+        gsb = GRAB_B_ALIGN_HEIGHT_WAIT;
+        return;
+    }
+
+    /* 3) dx/dy 已对准：发一次面积查询，反解物距后前伸 */
+    g_area_retry = 0;
+    {
+        int32_t stale;
+        while (xQueueReceive(area_queue, &stale, 0) == pdTRUE) {}
+    }
+    {
+        uint8_t cmd = K230_GET_AREA;
+        xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+    }
+    printf("[GRABB] aligned dx=%d dy=%d, query area\r\n", dx, dy);
+    gsb = GRAB_B_ALIGN_AREA_WAIT;
 }
 
-/* 伸爪：沿对准后的底座方向，前伸到抓取半径/层高处 */
+/* 底盘微调后等待稳定，再重查 dx/dy */
+static void GrabBAlignMoveWait(void)
+{
+    if (GetTick_ms() - g_chass_move_tick >= B_CHASS_SETTLE_MS) {
+        uint8_t cmd = K230_GET_DXDY;
+        xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+        gsb = GRAB_B_ALIGN;
+    }
+}
+
+/* 机械臂高度到位后重查 dx/dy */
+static void GrabBAlignHeightWait(void)
+{
+    if (IsArmFree()) {
+        uint8_t cmd = K230_GET_DXDY;
+        xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+        gsb = GRAB_B_ALIGN;
+    } else if (ArmGetError() != ARM_ERR_NONE) {
+        printf("[GRABB] align height error: %d, skip grab\r\n", ArmGetError());
+        ArmClearError();
+        gsb = GRAB_B_PLAY_VOICE;
+    }
+}
+
+/* 等面积应答，反解半径后前伸 */
+static void GrabBAlignAreaWait(void)
+{
+    int32_t area = 0;
+
+    if (xQueueReceive(area_queue, &area, pdMS_TO_TICKS(100)) != pdTRUE) {
+        if (++g_area_retry >= B_LOOK_RETRY_MAX) {
+            printf("[GRABB] area timeout ×%d, skip grab\r\n", B_LOOK_RETRY_MAX);
+            gsb = GRAB_B_PLAY_VOICE;
+            return;
+        }
+        uint8_t cmd = K230_GET_AREA;
+        xQueueSend(k230_cmd_tx_queue, &cmd, 0);
+        return;
+    }
+    g_area_retry = 0;
+
+    if (area < B_AREA_MIN) {
+        printf("[GRABB] area too small (%ld), skip grab\r\n", (long)area);
+        gsb = GRAB_B_PLAY_VOICE;
+        return;
+    }
+
+    float radius = g_b_radius_area_gain / sqrtf((float)area);
+    if (radius < B_RADIUS_MIN) radius = B_RADIUS_MIN;
+    if (radius > B_RADIUS_MAX) radius = B_RADIUS_MAX;
+    g_b_grab_base = g_b_obs_j0;
+    g_b_radius = radius;
+    printf("[GRABB] area=%ld radius=%.3f z=%.3f\r\n",
+           (long)area, (double)radius, (double)g_align_z);
+    gsb = GRAB_B_APPROACH;
+}
+
+/* 伸爪：沿观测底座方向，前伸到 dy 反解出的抓取半径/对准高度处 */
 static void GrabBApproach(void)
 {
-    float tx = g_b_grab_radius * cosf(g_b_grab_base);
-    float ty = g_b_grab_radius * sinf(g_b_grab_base);
+    float tx = g_b_radius * cosf(g_b_grab_base);
+    float ty = g_b_radius * sinf(g_b_grab_base);
     printf("[GRABB] approach: r=%.3f base=%.1f° -> x=%.3f y=%.3f z=%.3f pitch=%.3f\r\n",
-           (double)g_b_grab_radius, (double)(g_b_grab_base * 180.0f / PI),
-           (double)tx, (double)ty, (double)g_b_layer_z, (double)g_b_grab_pitch);
-    if (ArmReq(tx, ty, g_b_layer_z, g_b_grab_pitch, STRATEGY_NONE_STRATEGY) != 0) {
+           (double)g_b_radius, (double)(g_b_grab_base * 180.0f / PI),
+           (double)tx, (double)ty, (double)g_align_z, (double)g_b_grab_pitch);
+    if (ArmReq(tx, ty, g_align_z, g_b_grab_pitch, STRATEGY_NONE_STRATEGY) != 0) {
         printf("[GRABB] approach ArmReq busy, state=%d\r\n", GetArmState());
     }
     gsb = GRAB_B_WAIT_APPROACH;
@@ -344,14 +424,14 @@ static void GrabBGrabClose(void)
     gsb = GRAB_B_RETREAT;
 }
 
-/* 沿原方向（对准后的底座角）后退到 0.3，把果实从枝头拉出 */
+/* 沿原方向（观测底座角）后退到 0.3，把果实从枝头拉出 */
 static void GrabBRetreat(void)
 {
     float tx = B_RETREAT_RADIUS * cosf(g_b_grab_base);
     float ty = B_RETREAT_RADIUS * sinf(g_b_grab_base);
     printf("[GRABB] retreat to r=%.3f (x=%.3f y=%.3f z=%.3f)\r\n",
-           (double)B_RETREAT_RADIUS, (double)tx, (double)ty, (double)g_b_layer_z);
-    if (ArmReq(tx, ty, g_b_layer_z, g_b_grab_pitch, STRATEGY_NONE_STRATEGY) != 0) {
+           (double)B_RETREAT_RADIUS, (double)tx, (double)ty, (double)g_align_z);
+    if (ArmReq(tx, ty, g_align_z, g_b_grab_pitch, STRATEGY_NONE_STRATEGY) != 0) {
         printf("[GRABB] retreat ArmReq busy, state=%d\r\n", GetArmState());
     }
     gsb = GRAB_B_WAIT_RETREAT;
@@ -464,6 +544,9 @@ void GrabBTask(void* param)
         case GRAB_B_WAIT_RELEASE:     GrabBWaitRelease();    break;
         case GRAB_B_PLAY_VOICE:       GrabBPlayVoice();      break;
         case GRAB_B_WAIT_POSITION:    GrabBWaitPosition();   break;
+        case GRAB_B_ALIGN_MOVE_WAIT:   GrabBAlignMoveWait();   break;
+        case GRAB_B_ALIGN_HEIGHT_WAIT: GrabBAlignHeightWait(); break;
+        case GRAB_B_ALIGN_AREA_WAIT:   GrabBAlignAreaWait();   break;
         case GRAB_B_DONE:             GrabBDone();           break;
         default:                      gsb = GRAB_B_IDLE;     break;
         }

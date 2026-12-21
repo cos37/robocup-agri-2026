@@ -42,9 +42,10 @@ struct Position {
 /* 只跑点+校准、不抓取：=1 时 A/C 区只导航到点位并做校准，跳过抓取（调轨迹用） */
 #define APP_RUN_POINT_NO_GRAB 0
 
-/* B区只识别+播报、不抓取：=1 时跳过 B 区二维码点，机械臂只识别果实种类并播报，不伸爪抓取。
- * （树干脆弱 + 抓错果实扣分严重） */
-#define _B_RECOG_ONLY 1
+/* B区抓取：
+ * 0 = 正常抓取：底盘前后微调 dx、机械臂高度对 dy，面积反解抓取半径后前伸。
+ * 1 = 只识别+播报、不伸爪（树干脆弱或只调识别时用）。 */
+#define _B_RECOG_ONLY 0
 
 /* 单步调试：=1 时把导航/校准/抓取拆成一个个 step，shell 发 'step' 才推进下一步 */
 #define _DEBUG_STEP_ 0
@@ -53,6 +54,7 @@ struct Position {
  * 跳过时会在 C 区入口补上 A 区的初始化（设初始坐标 / 复位抓取计数）。 */
 #define _NORUN_A 0
 
+/* 跳过 B 区：=1 时跳过 B 区点位，调 A/C 区时用。 */
 #define _NORUN_B 0
 
 #if _DEBUG_STEP_
@@ -284,6 +286,7 @@ void AppA(void)
                 return;
             }
 #endif
+
         }
     
         A_s = 3;

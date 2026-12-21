@@ -32,6 +32,8 @@ extern float g_b_grab_radius;
 extern float g_b_layer_high;
 extern float g_b_layer_low;
 extern float g_b_grab_pitch;
+/* B区 面积→半径系数 k (m·px)，r = k/sqrt(area)，shell `b_grab areagain` 可改（现场标定） */
+extern float g_b_radius_area_gain;
 
 void CreateGrabBTask(UBaseType_t priority, UBaseType_t stack_size);
 /* 阻塞等待抓取（观测+播报）完成，返回 true 表示收到完成信号，false 表示超时 */

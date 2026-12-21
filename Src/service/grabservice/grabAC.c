@@ -12,13 +12,13 @@
 /* ===== 常量配置 ===== */
 #define DETECT_Z       0.20f    // 观察高度 (base 系)
 #define TEMP_Z         0.25f    // 临时高度 (base 系)
-#define GRAB_Z        0.04f    // 抓取高度
+#define GRAB_Z        0.035f    // 抓取高度
 #define RELEASE_Z      0.2f    // 释放高度
 #define DETECT_PITCH     1.0472f  // A区观察姿态 (60°)
 #define DETECT_PITCH_C   0.3732f  // C区观察姿态 (23°)
 #define GRAB_RADIUS_A    0.42f    // A区抓取半径 (m)
 #define GRAB_RADIUS_C    0.37f    // C区抓取半径 (m)
-#define DETECT_Z_C     0.04f    // C区最终观察高度 (base 系)，低于 A 区
+#define DETECT_Z_C     0.045f    // C区最终观察高度 (base 系)，低于 A 区
 #define RELEASE_PITCH  1.0472f  // 释放姿态 (60°)     
 #define GRAB_PITCH    0.0f     // 抓取姿态 (水平)
 #define APPROACH_DIST  0.12f    // 对准后沿工具方向前伸距离 (m)，待视觉深度后替换
