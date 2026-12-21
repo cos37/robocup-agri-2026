@@ -1,6 +1,0 @@
-{
-    "remote.SSH.useLocalServer": false,
-    "remote.SSH.enableRemoteCommand": false,
-    "remote.SSH.remoteServerListenOnSocket": false,
-    "remote.SSH.useLegacyServer": true
-}

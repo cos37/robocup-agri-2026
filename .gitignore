@@ -4,6 +4,10 @@
 /.eide/log
 /.eide.usr.ctx.json
 
+# local IDE / agent state
+/.claude/
+/.vscode copy/
+
 # project out
 /build
 /bin
@@ -13,3 +17,16 @@
 # eide template
 *.ept
 *.eide-template
+
+# raw capture / report working files (only docs/media is tracked)
+/video/
+/report/
+/比赛分享*
+
+# python
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
