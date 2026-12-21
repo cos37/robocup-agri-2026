@@ -1,4 +1,4 @@
-# HarvestHand（采青）
+# 2026届 RoboCup 农业采摘机器人
 
 **RoboCup 智慧农业赛道 · 自主采摘机器人（2026 赛季）**
 
@@ -6,7 +6,17 @@ STM32F407 + FreeRTOS · 五轴机械臂 · 麦克纳姆轮底盘 · K230 视觉 
 
 2026 赛季 RoboCup 智慧农业赛道全国三等奖。这套代码是比赛版本：从启动、导航、视觉识别、抓取到语音播报，全程无人干预。
 
-▶ 完整流程现场运行视频（3 分 52 秒）：[docs/media/run_demo.mp4](docs/media/run_demo.mp4)
+## 视频
+
+- [完整流程现场运行（3 分 52 秒）](docs/media/run_demo.mp4)
+- [机械臂前期测试（46 秒）](docs/media/arm_early_test.mp4)
+- [竖直移动精度测试（18 秒）](docs/media/vertical_precision_test.mp4)
+
+## 相关项目推荐：TinyArmIK
+
+本项目的机械臂运动学后来被抽成了独立开源库 **[TinyArmIK](https://github.com/cos37/TinyArmIK)**：纯 C、零依赖、静态内存，支持树形运动链、标准 / 改进 DH、几何闭式逆解与 DLS/LM 数值逆解，适合在中低算力 MCU 上复用。
+
+`Src/libs/arm` 是它的前身。如果只需要运动学，而不要整套机器人代码，可以直接用 TinyArmIK。
 
 ## 硬件
 
@@ -72,7 +82,7 @@ docs/            导航与校准手册、运行视频
 
 - 每个动作都有超时；导航状态机另有 25 s 强制回 IDLE 兜底。
 - 二维码超时后用默认数据继续跑；每次运行前清理信号量里的残留完成信号。
-- 参数通过串口 Shell 在线调：抓取半径/高度/姿态、滑移阈值、导航点、各类标定值。
+- 参数通过串口 Shell（LetterShell）在线调：抓取半径/高度/姿态、滑移阈值、导航点、各类标定值。
 
 更多导航细节见 [docs/导航与校准手册.md](docs/导航与校准手册.md)。
 
@@ -104,11 +114,19 @@ K230 端 `K230/main.py` 是 MaixPy 程序，需在 K230 的固件与 SDK 环境�
 
 默认是全流程（A/B/C 区都跑）。点位、抓取半径/高度、PID、轮径等参数都是针对 2026 赛季场地与这台车标定的，换场地或换车需要重新标定。
 
-## 第三方库
+## 第三方库与致谢
 
-`Src/libs` 中包含 FreeRTOS、LVGL、LetterShell、STM32 HAL 等第三方代码，版权与许可证归原作者所有，仓库保留了原始文件头。二次开发时请同时遵守这些许可证。
+串口命令行使用 **[LetterShell](https://github.com/NevermindZZT/letter-shell)**（作者 Letter，MIT 许可证）。本项目的命令在 `Src/task/src/myshell.c` 中通过 `SHELL_EXPORT_CMD` 注册，LetterShell 的 LICENSE 保留在 `Src/libs/shell/LICENSE`。
 
-机械臂运动学的通用化版本已抽成独立开源库：[TinyArmIK](https://github.com/cos37/TinyArmIK)。
+| 库 | 用途 | 许可证 | 版权 / 来源 |
+| --- | --- | --- | --- |
+| FreeRTOS Kernel V11.1.0 | RTOS | MIT | Amazon.com, Inc. / FreeRTOS |
+| LVGL 8.3 | GUI | MIT | LVGL Kft |
+| LetterShell 3.2.4 | 串口 Shell | MIT | Letter（NevermindZZT） |
+| STM32F4 HAL | HAL 驱动 | BSD-3-Clause | STMicroelectronics |
+| ARM CMSIS | Cortex-M 头文件 | Apache-2.0 | Arm Limited |
+
+各库的许可证文件或文件头保留在 `Src/libs`、`Src/sys` 下，二次开发请遵守对应许可证。
 
 ## 贡献者
 
@@ -116,4 +134,4 @@ Cos37 与队友，完整提交记录见 git 历史。
 
 ## License
 
-本仓库原创代码采用 [MIT License](LICENSE)。`Src/libs` 中的第三方库（FreeRTOS、LVGL、LetterShell、STM32 HAL 等）仍遵循各自原始许可证。
+本仓库原创代码采用 [MIT License](LICENSE)。`Src/libs`、`Src/sys` 中的第三方代码仍遵循各自原始许可证。
